@@ -21,6 +21,13 @@ name: Mac mini agent
 #     shell only via env.
 #   - Claude can't push, open PRs or do real Garmin writes (allowed tools);
 #     the push/PR steps below are fixed shell.
+#
+# Identities: issue comments and labels use the workflow token (they show as
+# github-actions, which the prompt filter below trusts). The branch push and
+# the PR are done as the agent's own GitHub user, dozo-agent01, with the SSH
+# key and `gh` login of the runner's macOS user (docs/MAC_MINI_SETUP.md §3),
+# so the workflow token needs no contents/PR write access and "Allow GitHub
+# Actions to create and approve pull requests" stays off.
 #   - One run at a time: runs share the Claude subscription's usage limits.
 
 on:
@@ -28,9 +35,8 @@ on:
     types: [labeled]
 
 permissions:
-  contents: write
+  contents: read
   issues: write
-  pull-requests: write
 
 concurrency:
   group: mac-mini-agent
@@ -126,18 +132,28 @@ jobs:
             --disallowedTools "Bash(git push:*)" "Bash(gh:*)" \
             --output-format text < "$RUNNER_TEMP/issue.md" > "$RUNNER_TEMP/summary.md"
 
-          if [ "$(git rev-parse HEAD)" = "$base" ]; then
+          # Nothing new and nothing to open a PR for -> report and stop. A
+          # branch already ahead of master without a PR (an earlier run that
+          # pushed but failed to open it) still gets its PR below.
+          if [ "$(git rev-parse HEAD)" = "$base" ] && {
+               [ -z "$(git rev-list origin/master..HEAD)" ] ||
+               env -u GH_TOKEN gh pr view "$branch" --json url >/dev/null 2>&1; }; then
             { echo "🤖 No commits were made for \`$MODE\` — [run log]($RUN_URL)"; echo; cat "$RUNNER_TEMP/summary.md"; } > "$RUNNER_TEMP/comment.md"
             gh issue comment "$ISSUE" --body-file "$RUNNER_TEMP/comment.md"
             exit 1
           fi
 
+          # Push and PR as dozo-agent01: SSH push URL (checkout's token
+          # header only applies to https) and gh without GH_TOKEN, so it
+          # falls back to the runner user's own `gh auth login`.
+          agent_gh() { env -u GH_TOKEN gh "$@"; }
+          git remote set-url --push origin "git@github.com:$GITHUB_REPOSITORY.git"
           git push -u origin "$branch"
-          if pr=$(gh pr view "$branch" --json url --jq .url 2>/dev/null); then
-            gh pr comment "$branch" --body-file "$RUNNER_TEMP/summary.md"
+          if pr=$(agent_gh pr view "$branch" --json url --jq .url 2>/dev/null); then
+            agent_gh pr comment "$branch" --body-file "$RUNNER_TEMP/summary.md"
           else
             { echo "Closes #$ISSUE"; echo; cat "$RUNNER_TEMP/summary.md"; } > "$RUNNER_TEMP/pr.md"
-            pr=$(gh pr create --base master --head "$branch" --title "$ISSUE_TITLE (#$ISSUE)" --body-file "$RUNNER_TEMP/pr.md")
+            pr=$(agent_gh pr create --base master --head "$branch" --title "$ISSUE_TITLE (#$ISSUE)" --body-file "$RUNNER_TEMP/pr.md")
           fi
           gh issue comment "$ISSUE" --body "🤖 Implementation ready for review: $pr"
 
