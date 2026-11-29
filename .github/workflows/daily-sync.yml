@@ -5,10 +5,15 @@ name: Daily Garmin sync
 # note), pulls the previous day's activities + wellness data into the
 # external Postgres DB (DATABASE_URL secret), and re-uploads GARMIN_TOKENS
 # if Garmin rotated the refresh token during the run.
+#
+# Manual-only for now (#9): the external Postgres DB was never provisioned,
+# so there is no DATABASE_URL secret and every run fails with
+# "DATABASE_URL is not set". The daily schedule was removed rather than left
+# failing; it comes back once a database exists and the sync moves to the
+# Mac mini — see docs/AUTOMATION_PLAN.md, step 4 ("Move the daily sync off
+# GitHub Actions").
 
 on:
-  schedule:
-    - cron: "0 8 * * *" # 08:00 UTC daily
   workflow_dispatch:
     inputs:
       date:

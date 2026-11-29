@@ -28,6 +28,9 @@ this repo.
 
 ## One-time setup
 
+The database and secrets below aren't set up yet, which is why the daily
+sync is manual-only for now (see Phase 1 below).
+
 1. **Create a Postgres database.** Easiest: a free [Supabase](https://supabase.com)
    project. Grab its connection string (Project Settings → Database →
    Connection string → URI). Use the "Session pooler" URI (port 6543) for
@@ -78,10 +81,13 @@ this repo.
    the token — treat it as scheduled manual maintenance, not something CI
    auto-recovers from (see [docs/PLAN.md](docs/PLAN.md)).
 
-## Phase 1 — daily sync (GitHub Actions)
+## Phase 1 — daily sync (manual for now)
 
-`.github/workflows/daily-sync.yml` runs `scripts/daily_sync.py` once a day
-(08:00 UTC) plus on manual `workflow_dispatch`. Each run fetches the
+`.github/workflows/daily-sync.yml` runs `scripts/daily_sync.py` on manual
+`workflow_dispatch` only — there is no scheduled run. It needs
+`DATABASE_URL`, and the Postgres database isn't provisioned yet, so the
+daily schedule is off until it is and the sync moves to the Mac mini
+([docs/AUTOMATION_PLAN.md](docs/AUTOMATION_PLAN.md), step 4). Each run fetches the
 previous day's activities and wellness (sleep, HRV, resting HR, Body
 Battery, training readiness/status), stores it, and runs the anomaly
 checks in `garmin_sync/signals.py` (missed workout, low sleep, resting-HR
