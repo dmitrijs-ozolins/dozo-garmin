@@ -185,7 +185,7 @@ jobs:
             agent_gh pr comment "$branch" --body-file "$RUNNER_TEMP/summary.md"
           else
             { echo "Closes #$ISSUE"; echo; cat "$RUNNER_TEMP/summary.md"; } > "$RUNNER_TEMP/pr.md"
-            pr=$(agent_gh pr create --base master --head "$branch" --title "$ISSUE_TITLE (#$ISSUE)" --body-file "$RUNNER_TEMP/pr.md")
+            pr=$(agent_gh pr create --base master --head "$branch" --title "$ISSUE_TITLE" --body-file "$RUNNER_TEMP/pr.md")
           fi
           gh issue comment "$ISSUE" --body "🤖 Implementation ready for review: $pr"
 
