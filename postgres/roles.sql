@@ -5,7 +5,7 @@
 --   sudo -u _garminpg "$PG/psql" -h /opt/garmin-pg/run -d postgres \
 --     -v ON_ERROR_STOP=1 -f - < postgres/roles.sql
 --
--- Passwords are set afterwards with psql's \password, so they never appear
+-- The password is set afterwards with psql's \password, so it never appears
 -- in this file, in shell history or in `ps`.
 --
 --   garmin_owner   owns the database and the tables. NOLOGIN: schema changes
@@ -13,22 +13,19 @@
 --   garmin_app     the sync and plan_cli.py (dozo.agent01's .env). SELECT,
 --                  INSERT, UPDATE only: no DELETE, TRUNCATE or DDL, so a
 --                  confused agent can overwrite rows but not wipe tables.
---   garmin_backup  the admin's nightly pg_dump. Read-only.
 
 CREATE ROLE garmin_owner NOLOGIN;
 CREATE ROLE garmin_app LOGIN;
-CREATE ROLE garmin_backup LOGIN;
-GRANT pg_read_all_data TO garmin_backup;
 
 CREATE DATABASE garmin OWNER garmin_owner;
 REVOKE ALL ON DATABASE garmin FROM PUBLIC;
-GRANT CONNECT ON DATABASE garmin TO garmin_app, garmin_backup;
+GRANT CONNECT ON DATABASE garmin TO garmin_app;
 
 \connect garmin
 
 ALTER SCHEMA public OWNER TO garmin_owner;
 REVOKE ALL ON SCHEMA public FROM PUBLIC;
-GRANT USAGE ON SCHEMA public TO garmin_app, garmin_backup;
+GRANT USAGE ON SCHEMA public TO garmin_app;
 
 -- Applies to every table/sequence garmin_owner creates from now on, so
 -- adding a table to garmin_sync/schema.sql needs no extra GRANT.

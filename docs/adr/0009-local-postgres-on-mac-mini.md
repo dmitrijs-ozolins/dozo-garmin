@@ -50,7 +50,7 @@ open a path from the agent to the admin account.
 
 ## Decision
 
-**Option 4.** Homebrew `postgresql@17`, started by the LaunchDaemon
+**Option 4.** Homebrew `postgresql@19`, started by the LaunchDaemon
 [`launchd/dozo-garmin.postgres.plist`](../../launchd/dozo-garmin.postgres.plist)
 as the service user `_garminpg`. Set-up steps:
 [MAC_MINI_SETUP.md §12](../MAC_MINI_SETUP.md).
@@ -71,22 +71,19 @@ as the service user `_garminpg`. Set-up steps:
     [`garmin_sync/schema.sql`](../../garmin_sync/schema.sql).
   - `garmin_app` — the sync and `plan_cli.py`, in the agent's `.env`.
     SELECT, INSERT, UPDATE only, via default privileges.
-  - `garmin_backup` — `pg_read_all_data`, for the admin's dumps.
 - **Code.** The sync no longer runs `CREATE TABLE IF NOT EXISTS` on every
   connect; `garmin_app` couldn't, and shouldn't.
-- **Backups.** A nightly `pg_dump` by the admin
-  ([`launchd/dozo-garmin.pg-backup.plist`](../../launchd/dozo-garmin.pg-backup.plist))
-  into the admin's home, out of reach of both the agent and `_garminpg`.
+- **Backups.** None yet. When added, they should run as the admin, so
+  neither the agent nor `_garminpg` can delete them.
 
 ## Consequences
 
 - No external dependency or cost; FileVault covers the data at rest.
 - **What each compromise reaches:**
   - *Agent user* (`dozo.agent01`): rows via `garmin_app` — it can read and
-    overwrite data, not delete tables or rows, and not touch the files or
-    the dumps.
+    overwrite data, not delete tables or rows, and not touch the files.
   - *Postgres server* (`_garminpg`): its own data directory and
-    world-readable files. Not the admin, not Homebrew, not the dumps.
+    world-readable files. Not the admin, not Homebrew.
     Going further needs a separate macOS privilege escalation.
 - GitHub-hosted runners can't reach the database, so
   `.github/workflows/daily-sync.yml` stays manual-only until the sync
@@ -94,8 +91,9 @@ as the service user `_garminpg`. Set-up steps:
 - One-off admin set-up with `sudo`, and the admin applies schema changes.
   `scripts/audit_mac_mini.sh` checks the service user, directory modes,
   `pg_hba.conf` and the listen address.
-- **Upgrades.** `brew upgrade` keeps 17.x and needs a daemon restart. A new
+- **Upgrades.** `brew upgrade` keeps 19.x and needs a daemon restart. A new
   major version needs `pg_upgrade` or dump/restore, plus a path change in
   the plist.
-- **Backups are on the same disk** until an off-machine copy exists. They
-  protect against mistakes, not against losing the mini.
+- **No backups yet.** Losing the mini's disk loses the data. Garmin
+  remains the source for activities and wellness, so most of it can be
+  re-synced; planned workouts and the injury log can't.

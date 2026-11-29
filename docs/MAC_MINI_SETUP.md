@@ -568,16 +568,19 @@ as root.
 
 ```bash
 cd ~/Projects/dozo-garmin && git pull     # the admin's clone
-PG=/opt/homebrew/opt/postgresql@17/bin    # used by every step below
 ```
+
+The blocks below that use `$PG` set it first, so each one also works in a
+fresh terminal.
 
 ### 12.1 Install
 
 ```bash
-brew install postgresql@17
+brew install postgresql@19
+ls /opt/homebrew/opt/postgresql@19/bin/initdb    # must exist
 ```
 
-Never run `brew services start postgresql@17`. That would start a second
+Never run `brew services start postgresql@19`. That would start a second
 server as the admin, from Homebrew's own data directory.
 
 ### 12.2 Service user
@@ -609,6 +612,7 @@ can log in as it. Only root can act as it, with `sudo -u`.
 ### 12.3 Data directory
 
 ```bash
+PG=/opt/homebrew/opt/postgresql@19/bin
 sudo install -d -o root -g wheel -m 755 /opt/garmin-pg
 sudo install -d -o _garminpg -g _garminpg -m 700 \
   /opt/garmin-pg/data /opt/garmin-pg/run /opt/garmin-pg/log
@@ -648,13 +652,14 @@ look in `sudo cat /opt/garmin-pg/log/launchd.log` and
 ### 12.6 Database, roles, schema
 
 [`postgres/roles.sql`](../postgres/roles.sql) creates the `garmin`
-database and three roles. `garmin_owner` (NOLOGIN) owns the tables.
-`garmin_app` gets SELECT, INSERT and UPDATE. `garmin_backup` is read-only.
+database and two roles. `garmin_owner` (NOLOGIN) owns the tables.
+`garmin_app` gets SELECT, INSERT and UPDATE.
 Then apply [`garmin_sync/schema.sql`](../garmin_sync/schema.sql) as the
 owner. Both files go in through stdin, because `_garminpg` can't read your
 home folder.
 
 ```bash
+PG=/opt/homebrew/opt/postgresql@19/bin
 sudo -u _garminpg "$PG/psql" -h /opt/garmin-pg/run -d postgres \
   -v ON_ERROR_STOP=1 -f - < postgres/roles.sql
 sudo -u _garminpg "$PG/psql" -h /opt/garmin-pg/run -d garmin \
@@ -665,14 +670,14 @@ Rerun the second command whenever `schema.sql` gains a table. The sync
 never creates tables itself. If a table is missing, it fails with
 `relation "…" does not exist`.
 
-Set the two login passwords. Use hex, so they need no escaping in a URL.
-Use `\password` so they stay out of shell history and `ps`:
+Set the `garmin_app` password. Use hex, so it needs no escaping in a URL.
+Use `\password` so it stays out of shell history and `ps`:
 
 ```bash
-openssl rand -hex 24      # run twice: one for garmin_app, one for garmin_backup
+PG=/opt/homebrew/opt/postgresql@19/bin
+openssl rand -hex 24
 sudo -u _garminpg "$PG/psql" -h /opt/garmin-pg/run -d postgres
 #   \password garmin_app
-#   \password garmin_backup
 #   \q
 ```
 
@@ -708,48 +713,14 @@ with psycopg.connect(os.environ["DATABASE_URL"]) as conn:
 EOF
 ```
 
-### 12.8 Nightly backup (admin)
+### 12.8 Upgrades and checks
 
-[`launchd/dozo-garmin.pg-backup.plist`](../launchd/dozo-garmin.pg-backup.plist)
-runs `pg_dump` at 03:30 as the admin, connecting as `garmin_backup`. It
-writes to `~/Backups/garmin-pg/` and keeps 14 days. The agent and
-`_garminpg` can't reach those files. They're on the same disk as the
-database, so copy them off the mini once a backup disk exists (Time Machine
-covers it).
-
-Put the `garmin_backup` password in `~/.pgpass`. Use an editor, so the
-password stays out of shell history:
-
-```bash
-touch ~/.pgpass && chmod 600 ~/.pgpass
-nano ~/.pgpass    # one line: localhost:5432:garmin:garmin_backup:<hex>
-```
-
-Install, then run once now:
-
-```bash
-sed "s/ADMIN_USER/$(whoami)/g" launchd/dozo-garmin.pg-backup.plist \
-  | sudo tee /Library/LaunchDaemons/dozo-garmin.pg-backup.plist >/dev/null
-sudo chown root:wheel /Library/LaunchDaemons/dozo-garmin.pg-backup.plist
-sudo chmod 644 /Library/LaunchDaemons/dozo-garmin.pg-backup.plist
-sudo launchctl bootstrap system /Library/LaunchDaemons/dozo-garmin.pg-backup.plist
-sudo launchctl kickstart system/dozo-garmin.pg-backup
-ls -l ~/Backups/garmin-pg/ && tail ~/Library/Logs/dozo-garmin-pg-backup.log
-```
-
-To restore into a fresh database:
-
-```bash
-sudo -u _garminpg "$PG/pg_restore" -h /opt/garmin-pg/run -d garmin \
-  --clean --if-exists --role=garmin_owner < ~/Backups/garmin-pg/garmin-<date>.dump
-```
-
-### 12.9 Upgrades and checks
-
-- **Minor updates** (`brew upgrade postgresql@17`): restart the server with
+- **Minor updates** (`brew upgrade postgresql@19`): restart the server with
   `sudo launchctl kickstart -k system/dozo-garmin.postgres`.
-- **A new major version** (18): needs `pg_upgrade` or a dump and restore,
-  plus the new path in both plists. Plan it as its own issue.
+- **A new major version** (20): needs `pg_upgrade` or a dump and restore,
+  plus the new path in the plist. Plan it as its own issue.
+- **Backups:** none yet. Add them as their own issue once a backup disk
+  exists.
 - **After any change**, rerun the audit (§11.1). Its Postgres checks:
   - the server runs only as `_garminpg`
   - `/opt/garmin-pg/*` is `700` and the agent can't enter it
