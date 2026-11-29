@@ -27,6 +27,16 @@
     <string>-D</string>
     <string>/opt/garmin-pg/data</string>
   </array>
+  <!-- launchd starts jobs with no locale set. On macOS the postmaster then
+       aborts with "postmaster became multithreaded during startup"; an
+       explicit LC_ALL (matching initdb's locale) avoids it. -->
+  <key>EnvironmentVariables</key>
+  <dict>
+    <key>LC_ALL</key>
+    <string>en_US.UTF-8</string>
+    <key>LANG</key>
+    <string>en_US.UTF-8</string>
+  </dict>
   <key>WorkingDirectory</key>
   <string>/opt/garmin-pg</string>
   <key>Umask</key>

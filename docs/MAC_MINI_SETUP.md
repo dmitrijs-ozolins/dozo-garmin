@@ -647,7 +647,16 @@ sudo lsof -nP -iTCP:5432 -sTCP:LISTEN     # 127.0.0.1 and [::1] only
 
 It starts at every boot, before anyone logs in. If it doesn't come up,
 look in `sudo cat /opt/garmin-pg/log/launchd.log` and
-`/opt/garmin-pg/log/postgresql-*.log`.
+`sudo sh -c 'tail -20 /opt/garmin-pg/log/postgresql-*.log'`.
+
+After changing the plist, reload it. `bootstrap` alone doesn't replace a
+job that's already loaded:
+
+```bash
+sudo launchctl bootout system/dozo-garmin.postgres
+sudo install -o root -g wheel -m 644 launchd/dozo-garmin.postgres.plist /Library/LaunchDaemons/
+sudo launchctl bootstrap system /Library/LaunchDaemons/dozo-garmin.postgres.plist
+```
 
 ### 12.6 Database, roles, schema
 
@@ -739,6 +748,7 @@ EOF
 | `git push` asks for credentials | Remote is HTTPS — `git remote set-url origin git@github.com:dmitrijs-ozolins/dozo-garmin.git` |
 | `Host key verification failed` | First SSH connection — run `ssh -T git@github.com` and check the fingerprint (step 3) |
 | `brew install` → permission denied | Homebrew belongs to the admin account — install as admin, or per user (gh: step 2) |
+| Server log: `postmaster became multithreaded during startup` | The plist lacks `LC_ALL` — reinstall the current `launchd/dozo-garmin.postgres.plist` and reload it (§12.5) |
 | Sync: `connection refused` on localhost:5432 | Server not running: `sudo launchctl print system/dozo-garmin.postgres`, then `/opt/garmin-pg/log/` (§12.5) |
 | Sync: `password authentication failed for user "garmin_app"` | `.env` password doesn't match — reset it with `\password garmin_app` (§12.6) |
 | Sync: `relation "…" does not exist` / `permission denied for table` | Schema not applied, or a new table — rerun the `schema.sql` command in §12.6 |
