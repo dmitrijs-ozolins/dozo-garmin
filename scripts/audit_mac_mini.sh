@@ -61,6 +61,36 @@ for f in "$AHOME/.dozo-garmin/garmin_tokens.json" "$AHOME/Projects/dozo-garmin/.
 done
 [[ -d $AHOME/.ssh ]] && allow "$AHOME/.ssh is 700" test "$(mode "$AHOME/.ssh")" = 700
 
+print "== Postgres (docs/MAC_MINI_SETUP.md §12)"
+PGUSER_SVC=_garminpg
+PGROOT=/opt/garmin-pg
+if id "$PGUSER_SVC" >/dev/null 2>&1; then
+  deny "$PGUSER_SVC is not in admin" dseditgroup -o checkmember -m "$PGUSER_SVC" admin
+  pg_shell=$(dscl . -read "/Users/$PGUSER_SVC" UserShell 2>/dev/null | awk '{print $2}')
+  allow "$PGUSER_SVC has no login shell (now $pg_shell)" test "$pg_shell" = /usr/bin/false
+  pg_users=$(ps -axo user=,comm= | awk '$2 ~ /(^|\/)postgres$/ {print $1}' | sort -u | tr '\n' ' ')
+  if [[ -z $pg_users ]]; then
+    warn "Postgres is not running"
+  else
+    allow "Postgres runs only as $PGUSER_SVC (now: ${pg_users% })" test "${pg_users% }" = "$PGUSER_SVC"
+  fi
+  for d in "$PGROOT/data" "$PGROOT/run" "$PGROOT/log"; do
+    [[ -d $d ]] || { fail "$d is missing"; continue; }
+    allow "$d is 700 and owned by $PGUSER_SVC (now $(mode "$d") $(owner "$d"))" \
+      test "$(mode "$d")" = 700 -a "$(owner "$d")" = "$PGUSER_SVC"
+    deny "$AGENT can't enter $d" as_agent test -x "$d"
+  done
+  [[ -f $PGROOT/data/pg_hba.conf ]] && deny "pg_hba.conf has no 'trust' line" \
+    grep -Eq '^[[:space:]]*[^#].*[[:space:]]trust([[:space:]]|$)' "$PGROOT/data/pg_hba.conf"
+  listen=$(lsof -nP -iTCP:5432 -sTCP:LISTEN -Fn 2>/dev/null | sed -n 's/^n//p' | sort -u | tr '\n' ' ')
+  if [[ -n $listen ]]; then
+    deny "Postgres listens on loopback only (now: ${listen% })" \
+      sh -c "printf '%s\n' $listen | grep -Evq '^(127\.0\.0\.1|\[::1\]):5432$'"
+  fi
+else
+  pass "No $PGUSER_SVC user (Postgres not set up)"
+fi
+
 print "== Machine"
 allow "FileVault is on" sh -c 'fdesetup status | grep -q "FileVault is On"'
 allow "Firewall is on" sh -c '/usr/libexec/ApplicationFirewall/socketfilterfw --getglobalstate | grep -q enabled'

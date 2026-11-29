@@ -3,15 +3,14 @@ name: Daily Garmin sync
 # Phase 2 of docs/PLAN.md. Resumes the Garmin session from the GARMIN_TOKENS
 # secret (never logs in fresh with a password — see docs/PLAN.md's CAPTCHA
 # note), pulls the previous day's activities + wellness data into the
-# external Postgres DB (DATABASE_URL secret), and re-uploads GARMIN_TOKENS
+# Postgres DB (DATABASE_URL secret), and re-uploads GARMIN_TOKENS
 # if Garmin rotated the refresh token during the run.
 #
-# Manual-only for now (#9): the external Postgres DB was never provisioned,
-# so there is no DATABASE_URL secret and every run fails with
-# "DATABASE_URL is not set". The daily schedule was removed rather than left
-# failing; it comes back once a database exists and the sync moves to the
-# Mac mini — see docs/AUTOMATION_PLAN.md, step 4 ("Move the daily sync off
-# GitHub Actions").
+# Manual-only (#9): there is no DATABASE_URL secret, so every run fails
+# with "DATABASE_URL is not set". The database now lives on the Mac mini
+# (docs/adr/0009), which GitHub-hosted runners can't reach, so the schedule
+# isn't coming back here: the sync moves to launchd on the mini — see
+# docs/AUTOMATION_PLAN.md, step 4 ("Move the daily sync off GitHub Actions").
 
 on:
   workflow_dispatch:

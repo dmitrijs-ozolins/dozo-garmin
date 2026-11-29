@@ -1,0 +1,58 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<!--
+  Nightly dump of the dozo-garmin Postgres (docs/adr/0009,
+  docs/MAC_MINI_SETUP.md §12.7).
+
+  Runs as the admin (a LaunchDaemon with UserName, so no login is needed) and
+  writes into the admin's home folder: neither dozo.agent01 nor the
+  _garminpg service user can read or delete the dumps. Connects as the
+  read-only garmin_backup role; the password comes from the admin's
+  ~/.pgpass. Keeps 14 days. This is on the same disk as the database —
+  copying the dumps off the machine is a separate step.
+
+  ADMIN_USER is replaced with the admin's short name at install time:
+    sed "s/ADMIN_USER/$(whoami)/g" launchd/dozo-garmin.pg-backup.plist \
+      | sudo tee /Library/LaunchDaemons/dozo-garmin.pg-backup.plist >/dev/null
+-->
+<plist version="1.0">
+<dict>
+  <key>Label</key>
+  <string>dozo-garmin.pg-backup</string>
+
+  <key>UserName</key>
+  <string>ADMIN_USER</string>
+  <key>EnvironmentVariables</key>
+  <dict>
+    <key>HOME</key>
+    <string>/Users/ADMIN_USER</string>
+  </dict>
+  <key>Umask</key>
+  <integer>63</integer> <!-- 077 -->
+
+  <key>ProgramArguments</key>
+  <array>
+    <string>/bin/zsh</string>
+    <string>-c</string>
+    <string>set -e
+d="$HOME/Backups/garmin-pg"
+mkdir -p "$d"
+/opt/homebrew/opt/postgresql@17/bin/pg_dump -w -h localhost -U garmin_backup -d garmin -Fc -f "$d/garmin-$(date +%F).dump"
+find "$d" -name 'garmin-*.dump' -mtime +14 -delete
+echo "$(date '+%F %T') dump ok"</string>
+  </array>
+
+  <key>StartCalendarInterval</key>
+  <dict>
+    <key>Hour</key>
+    <integer>3</integer>
+    <key>Minute</key>
+    <integer>30</integer>
+  </dict>
+
+  <key>StandardOutPath</key>
+  <string>/Users/ADMIN_USER/Library/Logs/dozo-garmin-pg-backup.log</string>
+  <key>StandardErrorPath</key>
+  <string>/Users/ADMIN_USER/Library/Logs/dozo-garmin-pg-backup.log</string>
+</dict>
+</plist>

@@ -1,0 +1,47 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<!--
+  dozo-garmin Postgres server (docs/adr/0009, docs/MAC_MINI_SETUP.md §12).
+
+  A system LaunchDaemon, so it starts at boot without anyone logged in, and
+  runs as the dedicated service user _garminpg, never as the admin: a
+  compromised server can then reach only its own data directory.
+
+  Install (admin, from the admin's own checkout):
+    sudo install -o root -g wheel -m 644 launchd/dozo-garmin.postgres.plist /Library/LaunchDaemons/
+    sudo launchctl bootstrap system /Library/LaunchDaemons/dozo-garmin.postgres.plist
+-->
+<plist version="1.0">
+<dict>
+  <key>Label</key>
+  <string>dozo-garmin.postgres</string>
+
+  <key>UserName</key>
+  <string>_garminpg</string>
+  <key>GroupName</key>
+  <string>_garminpg</string>
+
+  <key>ProgramArguments</key>
+  <array>
+    <string>/opt/homebrew/opt/postgresql@17/bin/postgres</string>
+    <string>-D</string>
+    <string>/opt/garmin-pg/data</string>
+  </array>
+  <key>WorkingDirectory</key>
+  <string>/opt/garmin-pg</string>
+  <key>Umask</key>
+  <integer>63</integer> <!-- 077 -->
+
+  <key>RunAtLoad</key>
+  <true/>
+  <key>KeepAlive</key>
+  <true/>
+  <!-- SIGTERM is Postgres' "smart" shutdown; give it time before SIGKILL. -->
+  <key>ExitTimeOut</key>
+  <integer>60</integer>
+
+  <!-- Only startup errors land here; the server logs to /opt/garmin-pg/log. -->
+  <key>StandardErrorPath</key>
+  <string>/opt/garmin-pg/log/launchd.log</string>
+</dict>
+</plist>

@@ -14,7 +14,10 @@ automatically, on a schedule, from a dedicated Mac mini — no manual
 - **Daily data sync lives on GitHub Actions** (`.github/workflows/daily-sync.yml`),
   re-uploading the rotated Garmin token to the `GARMIN_TOKENS` secret via
   `GH_SECRETS_PAT` after each run. It is manual-only (`workflow_dispatch`)
-  since #9: no database exists yet, so the scheduled runs only failed.
+  since #9: no database existed, so the scheduled runs only failed.
+- **Postgres runs on the mini** (#32, [ADR 0009](adr/0009-local-postgres-on-mac-mini.md),
+  [MAC_MINI_SETUP §12](MAC_MINI_SETUP.md)). GitHub-hosted runners can't
+  reach it, which is one more reason for step 4.
 - **The library already supports the missing pieces.** `garminconnect`
   0.3.11 has `get_scheduled_workouts`, `schedule_workout`,
   `unschedule_workout`, `update_workout`, `delete_workout`.

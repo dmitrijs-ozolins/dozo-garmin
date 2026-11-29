@@ -5,9 +5,8 @@
 # back to plain `object` models and ExecutableStep(...) raises TypeError.
 garminconnect[workout]>=0.3.11
 
-# External Postgres store (Supabase free tier or similar) — the repo is
-# public, so health data is never committed to git; see docs/PLAN.md "Storage
-# note" and the data-storage decision recorded there.
+# Postgres store (on the Mac mini, docs/adr/0009) — the repo is public, so
+# health data is never committed to git (docs/adr/0003).
 psycopg[binary]>=3.1
 
 python-dotenv>=1.0

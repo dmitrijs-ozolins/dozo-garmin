@@ -1,15 +1,20 @@
 """Postgres storage for Garmin data.
 
 The repo is public, so — unlike docs/PLAN.md's original "commit SQLite to git"
-sketch — health data is never written to the repo. It lives in an external
-Postgres database (Supabase free tier or similar), reached via the
-DATABASE_URL env var. Schema mirrors what docs/PLAN.md calls for: one table for
-activities, one for lap splits, one for daily wellness, plus small
-bookkeeping tables for the anomaly signals and sync run history.
+sketch — health data is never written to the repo. It lives in Postgres
+outside the repo, reached via the DATABASE_URL env var: on the Mac mini, a
+local server under its own service user (docs/adr/0009). Schema mirrors what
+docs/PLAN.md calls for: one table for activities, one for lap splits, one for
+daily wellness, plus small bookkeeping tables for the anomaly signals and
+sync run history.
+
+The schema lives in garmin_sync/schema.sql and is applied by the admin as the
+schema owner. This module never runs DDL: the sync connects as garmin_app,
+which may only SELECT, INSERT and UPDATE (docs/adr/0009).
 
 Every table also keeps a `raw` JSONB column with the untouched API
 response. Garmin's endpoints aren't publicly documented and shapes vary by
-account/device, so the typed columns below are a best-effort extraction
+account/device, so the typed columns in schema.sql are a best-effort extraction
 (see garmin_sync/activities.py and garmin_sync/wellness.py) — `raw` is the
 source of truth if a typed column ever looks wrong.
 """
@@ -23,108 +28,13 @@ from typing import Any, Iterator
 import psycopg
 from psycopg.rows import dict_row
 
-SCHEMA = """
-CREATE TABLE IF NOT EXISTS activities (
-    activity_id BIGINT PRIMARY KEY,
-    start_time_local TIMESTAMPTZ NOT NULL,
-    activity_type TEXT,
-    name TEXT,
-    duration_s DOUBLE PRECISION,
-    distance_m DOUBLE PRECISION,
-    calories DOUBLE PRECISION,
-    avg_hr INTEGER,
-    max_hr INTEGER,
-    avg_speed_mps DOUBLE PRECISION,
-    elevation_gain_m DOUBLE PRECISION,
-    training_effect_aerobic DOUBLE PRECISION,
-    training_effect_anaerobic DOUBLE PRECISION,
-    raw JSONB,
-    fetched_at TIMESTAMPTZ NOT NULL DEFAULT now()
-);
-
-CREATE TABLE IF NOT EXISTS laps (
-    activity_id BIGINT NOT NULL REFERENCES activities(activity_id) ON DELETE CASCADE,
-    lap_index INTEGER NOT NULL,
-    start_time_local TIMESTAMPTZ,
-    duration_s DOUBLE PRECISION,
-    distance_m DOUBLE PRECISION,
-    avg_hr INTEGER,
-    max_hr INTEGER,
-    avg_speed_mps DOUBLE PRECISION,
-    raw JSONB,
-    PRIMARY KEY (activity_id, lap_index)
-);
-
-CREATE TABLE IF NOT EXISTS wellness_daily (
-    day DATE PRIMARY KEY,
-    sleep_score INTEGER,
-    sleep_duration_s DOUBLE PRECISION,
-    deep_sleep_s DOUBLE PRECISION,
-    light_sleep_s DOUBLE PRECISION,
-    rem_sleep_s DOUBLE PRECISION,
-    awake_s DOUBLE PRECISION,
-    resting_hr INTEGER,
-    hrv_last_night_avg DOUBLE PRECISION,
-    hrv_status TEXT,
-    body_battery_high INTEGER,
-    body_battery_low INTEGER,
-    stress_avg INTEGER,
-    training_readiness INTEGER,
-    training_status TEXT,
-    raw JSONB,
-    fetched_at TIMESTAMPTZ NOT NULL DEFAULT now()
-);
-
-CREATE TABLE IF NOT EXISTS signals (
-    id BIGSERIAL PRIMARY KEY,
-    day DATE NOT NULL,
-    signal_type TEXT NOT NULL,  -- missed_workout | low_sleep | rhr_spike | manual_injury
-    severity TEXT,
-    detail TEXT,
-    created_at TIMESTAMPTZ NOT NULL DEFAULT now()
-);
-
--- Planned workouts and injury flags. docs/PLAN.md originally sketched these as
--- YAML files in the repo, but this repo is public — personal training-plan
--- and injury details stay out of git entirely and live here instead. Manage
--- them with scripts/plan_cli.py.
-CREATE TABLE IF NOT EXISTS planned_workouts (
-    id BIGSERIAL PRIMARY KEY,
-    day DATE NOT NULL,
-    workout_type TEXT,
-    description TEXT,
-    created_at TIMESTAMPTZ NOT NULL DEFAULT now()
-);
-
-CREATE TABLE IF NOT EXISTS injury_log (
-    id BIGSERIAL PRIMARY KEY,
-    day DATE NOT NULL,
-    status TEXT NOT NULL DEFAULT 'active',  -- active | resolved
-    severity TEXT,
-    note TEXT,
-    created_at TIMESTAMPTZ NOT NULL DEFAULT now(),
-    resolved_at TIMESTAMPTZ
-);
-
-CREATE TABLE IF NOT EXISTS sync_log (
-    id BIGSERIAL PRIMARY KEY,
-    run_at TIMESTAMPTZ NOT NULL DEFAULT now(),
-    kind TEXT NOT NULL,  -- e.g. 'daily'
-    range_start DATE,
-    range_end DATE,
-    activities_fetched INTEGER,
-    status TEXT,
-    detail TEXT
-);
-"""
-
 
 def get_dsn() -> str:
     dsn = os.environ.get("DATABASE_URL")
     if not dsn:
         raise RuntimeError(
-            "DATABASE_URL is not set. Copy .env.example to .env locally, or "
-            "set the DATABASE_URL secret in GitHub Actions. See README.md."
+            "DATABASE_URL is not set. Copy .env.example to .env and fill it "
+            "in (README.md, docs/MAC_MINI_SETUP.md §12)."
         )
     return dsn
 
@@ -133,13 +43,6 @@ def get_dsn() -> str:
 def connect() -> Iterator[psycopg.Connection]:
     with psycopg.connect(get_dsn(), row_factory=dict_row) as conn:
         yield conn
-
-
-def init_db() -> None:
-    """Create tables if they don't exist yet. Safe to call on every run."""
-    with connect() as conn:
-        conn.execute(SCHEMA)
-        conn.commit()
 
 
 def upsert_activity(conn: psycopg.Connection, activity: dict[str, Any]) -> None:

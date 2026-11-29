@@ -23,7 +23,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
 from dotenv import load_dotenv
 
-from garmin_sync.db import connect, init_db
+from garmin_sync.db import connect
 
 
 def add_workout(args: argparse.Namespace) -> None:
@@ -116,7 +116,6 @@ def main() -> None:
 
     args = parser.parse_args()
     load_dotenv()
-    init_db()
     args.func(args)
 
 
