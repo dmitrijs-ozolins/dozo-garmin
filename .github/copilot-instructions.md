@@ -56,6 +56,8 @@ Every change traces to a GitHub issue
 - Branch `<issue>-<short-slug>`, e.g. `42-sync-calendar`.
 - Commit subject ends with `(#N)` — `.githooks/commit-msg` adds it from
   the branch name.
+- PR title without `(#N)`: squash merges use the PR title and GitHub
+  appends the PR number, so `(#N)` would show up twice on `master`.
 - PR description contains `Closes #N` (or `Fixes` / `Refs`); flag PRs in
   review that don't.
 
