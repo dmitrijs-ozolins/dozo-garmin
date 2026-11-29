@@ -108,3 +108,14 @@ What "automatic" means:
 - **(b)** The mini also generates/adjusts weeks itself via `claude -p`.
 
 Recommendation: start with (a); (b) builds on it.
+
+## Dependency updates
+
+Dependabot (`.github/dependabot.yml`,
+[ADR 0008](adr/0008-dependabot-version-updates.md)) opens PRs referencing
+standing issue #15. Review checklist:
+
+- `garminconnect` bumps come alone: check the changelog, then
+  `push_week_runs.py --dry-run` and a token login on the mini before
+  merging.
+- GitHub Actions major bumps: read the release notes for breaking changes.
