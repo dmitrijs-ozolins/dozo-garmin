@@ -106,6 +106,13 @@ Reasons:
   - Pass issue titles/bodies to `claude -p` via environment variables or
     files, never by interpolating `${{ }}` into shell — avoids script
     injection.
+  - Keep the job token out of Claude's environment: `GH_TOKEN` is set per
+    step, only on the steps that call `gh`; the `claude -p` calls are
+    steps of their own; checkout runs with `persist-credentials: false`.
+    Claude's tool allow-list is not the boundary, because `pytest` and the
+    `--dry-run` scripts run code it writes. Anything the runner's macOS
+    user can read or use (Garmin token, `.env`, `dozo-agent01`'s SSH key
+    and `gh` login) stays reachable from a job (#16).
 - Every change arrives as a PR, so review and merge stay manual.
 - Options 1 and 2 remain available ad hoc (cloud session when the mini is
   down and the task is code-only; Remote Control for live steering)

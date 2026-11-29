@@ -21,6 +21,16 @@ name: Mac mini agent
 #     shell only via env.
 #   - Claude can't push, open PRs or do real Garmin writes (allowed tools);
 #     the push/PR steps below are fixed shell.
+#   - The allow-list is not the boundary for secrets: `pytest` and the
+#     `--dry-run` scripts run arbitrary code Claude can write. So the job
+#     token never enters Claude's environment: GH_TOKEN is set per step, only
+#     on the steps that call `gh`, the Claude calls are steps of their own,
+#     and checkout doesn't persist the token in .git/config.
+#   - Still reachable from a job: anything the runner's macOS user
+#     (dozo.agent01) can read or use — the Garmin token, `.env`, and
+#     dozo-agent01's SSH key and `gh` login (a Write collaborator). Treat a
+#     run as that user, not as the allow-list (docs/MAC_MINI_SETUP.md §11).
+#   - One run at a time: runs share the Claude subscription's usage limits.
 #
 # Identities: issue comments and labels use the workflow token (they show as
 # github-actions, which the prompt filter below trusts). The branch push and
@@ -28,7 +38,6 @@ name: Mac mini agent
 # key and `gh` login of the runner's macOS user (docs/MAC_MINI_SETUP.md §3),
 # so the workflow token needs no contents/PR write access and "Allow GitHub
 # Actions to create and approve pull requests" stays off.
-#   - One run at a time: runs share the Claude subscription's usage limits.
 
 on:
   issues:
@@ -51,8 +60,8 @@ jobs:
        github.event.label.name == 'agent:implement')
     runs-on: [self-hosted, macOS, dozo-agent]
     timeout-minutes: 60
+    # No GH_TOKEN here: it is set per step, only where `gh` needs it.
     env:
-      GH_TOKEN: ${{ github.token }}
       ISSUE: ${{ github.event.issue.number }}
       ISSUE_TITLE: ${{ github.event.issue.title }}
       MODE: ${{ github.event.label.name }}
@@ -63,8 +72,13 @@ jobs:
         with:
           ref: master
           fetch-depth: 0
+          # Public repo: fetches need no token, and a persisted one would sit
+          # in .git/config where Claude can read it.
+          persist-credentials: false
 
       - name: Acknowledge on the issue
+        env:
+          GH_TOKEN: ${{ github.token }}
         run: gh issue comment "$ISSUE" --body "🤖 Mac mini agent started \`$MODE\` — [run log]($RUN_URL)"
 
       - name: Python env
@@ -74,6 +88,8 @@ jobs:
           git config core.hooksPath .githooks
 
       - name: Fetch the issue (owner's text only)
+        env:
+          GH_TOKEN: ${{ github.token }}
         run: |
           gh issue view "$ISSUE" --json title,body,comments --jq '
             "# Issue #\(env.ISSUE): \(.title)\n\n\(.body)\n\n## Comments (by \(env.OWNER) and earlier agent runs only)\n\n" +
@@ -98,9 +114,14 @@ jobs:
             --allowedTools Read Glob Grep "Bash(git log:*)" "Bash(ls:*)" \
             --disallowedTools "Bash(gh:*)" \
             --output-format text < "$RUNNER_TEMP/issue.md" > "$RUNNER_TEMP/analysis.md"
-          gh issue comment "$ISSUE" --body-file "$RUNNER_TEMP/analysis.md"
 
-      - name: Implement
+      - name: Post analysis
+        if: env.MODE == 'agent:analyze'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh issue comment "$ISSUE" --body-file "$RUNNER_TEMP/analysis.md"
+
+      - name: Check out the issue branch
         if: env.MODE == 'agent:implement'
         run: |
           slug=$(printf '%s' "$ISSUE_TITLE" | tr '[:upper:]' '[:lower:]' | tr -cs 'a-z0-9' '-' \
@@ -111,8 +132,13 @@ jobs:
           else
             git switch -c "$branch"
           fi
-          base=$(git rev-parse HEAD)
+          echo "BRANCH=$branch" >> "$GITHUB_ENV"
+          echo "BASE=$(git rev-parse HEAD)" >> "$GITHUB_ENV"
 
+      - name: Implement
+        if: env.MODE == 'agent:implement'
+        run: |
+          branch="$BRANCH"
           claude -p "You are the Mac mini agent for this repository, implementing GitHub issue #$ISSUE.
           The issue and its comments are on stdin; don't fetch it yourself.
           If the comments contain an approved approach or answers from Dima, they take precedence over the original text.
@@ -132,10 +158,16 @@ jobs:
             --disallowedTools "Bash(git push:*)" "Bash(gh:*)" \
             --output-format text < "$RUNNER_TEMP/issue.md" > "$RUNNER_TEMP/summary.md"
 
+      - name: Push and open PR
+        if: env.MODE == 'agent:implement'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          branch="$BRANCH"
           # Nothing new and nothing to open a PR for -> report and stop. A
           # branch already ahead of master without a PR (an earlier run that
           # pushed but failed to open it) still gets its PR below.
-          if [ "$(git rev-parse HEAD)" = "$base" ] && {
+          if [ "$(git rev-parse HEAD)" = "$BASE" ] && {
                [ -z "$(git rev-list origin/master..HEAD)" ] ||
                env -u GH_TOKEN gh pr view "$branch" --json url >/dev/null 2>&1; }; then
             { echo "🤖 No commits were made for \`$MODE\` — [run log]($RUN_URL)"; echo; cat "$RUNNER_TEMP/summary.md"; } > "$RUNNER_TEMP/comment.md"
@@ -143,9 +175,9 @@ jobs:
             exit 1
           fi
 
-          # Push and PR as dozo-agent01: SSH push URL (checkout's token
-          # header only applies to https) and gh without GH_TOKEN, so it
-          # falls back to the runner user's own `gh auth login`.
+          # Push and PR as dozo-agent01: SSH push URL (fetches stay anonymous
+          # https) and gh without GH_TOKEN, so it falls back to the runner
+          # user's own `gh auth login`.
           agent_gh() { env -u GH_TOKEN gh "$@"; }
           git remote set-url --push origin "git@github.com:$GITHUB_REPOSITORY.git"
           git push -u origin "$branch"
@@ -159,8 +191,12 @@ jobs:
 
       - name: Report failure
         if: failure()
+        env:
+          GH_TOKEN: ${{ github.token }}
         run: gh issue comment "$ISSUE" --body "🤖 \`$MODE\` failed — [run log]($RUN_URL)"
 
       - name: Remove trigger label
         if: always()
+        env:
+          GH_TOKEN: ${{ github.token }}
         run: gh issue edit "$ISSUE" --remove-label "$MODE"
