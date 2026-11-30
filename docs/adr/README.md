@@ -14,6 +14,7 @@ place with status `Superseded by ADR NNNN`.
 | [0005](0005-separate-detection-from-plan-adjustment.md) | Separate anomaly detection from plan adjustment | Accepted |
 | [0006](0006-telegram-notifications.md) | Telegram for notifications | Accepted |
 | [0007](0007-github-issues-as-task-tracker.md) | GitHub Issues + Projects as the task tracker | Accepted |
+| [0008](0008-dependabot-version-updates.md) | Dependabot version updates | Accepted |
 
 0002–0006 were recorded retroactively from [PLAN.md](../PLAN.md) and the
 module docstrings; their dates are when the decision was made.

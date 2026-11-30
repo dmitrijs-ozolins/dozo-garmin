@@ -1,0 +1,25 @@
+# Dependabot version updates — docs/adr/0008-dependabot-version-updates.md.
+# Every PR references the standing issue #15 via the commit-message prefix
+# (title becomes "Refs #15: Bump ..."), which satisfies pr-issue-link.yml.
+version: 2
+updates:
+  - package-ecosystem: pip
+    directory: "/"
+    schedule:
+      interval: weekly
+      day: monday
+    open-pull-requests-limit: 5
+    commit-message:
+      prefix: "Refs #15:"
+    groups:
+      # garminconnect is excluded so it always gets its own PR (it needs a
+      # manual dry-run and token login on the Mac mini before merging).
+      python-minor-patch:
+        update-types: [minor, patch]
+        exclude-patterns: ["garminconnect*"]
+  - package-ecosystem: github-actions
+    directory: "/"
+    schedule:
+      interval: monthly
+    commit-message:
+      prefix: "Refs #15:"

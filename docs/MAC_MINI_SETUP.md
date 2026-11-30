@@ -353,7 +353,7 @@ ADR 0001 option 3b):
 | Label you add | What the mini does |
 |---|---|
 | `agent:analyze` | Reads the issue and code, posts a proposed approach + numbered questions as an issue comment. No file changes. |
-| `agent:implement` | Implements on branch `<issue>-<slug>`, commits, pushes, opens a PR `Closes #N`, links it on the issue. |
+| `agent:implement` | Implements on branch `<issue>-<slug>`, commits, pushes, opens a PR `Closes #N`, links it on the issue. The push and PR are done as `dozo-agent01` (step 3's SSH key and `gh` login); issue comments come from `github-actions`. |
 
 The label is removed when the run ends (success or failure), so adding it
 again re-runs. Only labels you add, on issues you opened, count; runs

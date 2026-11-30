@@ -11,9 +11,10 @@ automatically, on a schedule, from a dedicated Mac mini — no manual
   and a `WEEKS` dict; it's run by hand with `--week N`. Every reschedule
   ("Tue missed → moved to Wed") means editing Python, and in-place fixes
   rely on hardcoded IDs (`ALREADY_PUSHED_IDS`, workout_id comments).
-- **Daily data sync runs on GitHub Actions** (`.github/workflows/daily-sync.yml`),
+- **Daily data sync lives on GitHub Actions** (`.github/workflows/daily-sync.yml`),
   re-uploading the rotated Garmin token to the `GARMIN_TOKENS` secret via
-  `GH_SECRETS_PAT` after each run.
+  `GH_SECRETS_PAT` after each run. It is manual-only (`workflow_dispatch`)
+  since #9: no database exists yet, so the scheduled runs only failed.
 - **The library already supports the missing pieces.** `garminconnect`
   0.3.11 has `get_scheduled_workouts`, `schedule_workout`,
   `unschedule_workout`, `update_workout`, `delete_workout`.
@@ -107,3 +108,14 @@ What "automatic" means:
 - **(b)** The mini also generates/adjusts weeks itself via `claude -p`.
 
 Recommendation: start with (a); (b) builds on it.
+
+## Dependency updates
+
+Dependabot (`.github/dependabot.yml`,
+[ADR 0008](adr/0008-dependabot-version-updates.md)) opens PRs referencing
+standing issue #15. Review checklist:
+
+- `garminconnect` bumps come alone: check the changelog, then
+  `push_week_runs.py --dry-run` and a token login on the mini before
+  merging.
+- GitHub Actions major bumps: read the release notes for breaking changes.
