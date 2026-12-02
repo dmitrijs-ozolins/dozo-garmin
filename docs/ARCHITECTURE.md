@@ -5,64 +5,56 @@ layout from [ADR 0010](adr/0010-sync-service-user-holds-garmin-credentials.md)
 (status: Proposed); parts that don't exist yet are marked «planned».
 See [What exists today](#what-exists-today) for the current state.
 
-The diagrams are PlantUML: GitHub shows them as source; render them with
-a PlantUML editor plugin or plantuml.com.
+The diagrams are Mermaid, which GitHub renders inline.
 
 ## Components
 
-```plantuml
-@startuml
-title dozo-garmin — components (target per ADR 0010)
+```mermaid
+flowchart LR
+  admin(["Admin (dozo)"])
+  phone(["Phone"])
+  garmin[("Garmin Connect")]
+  tg[("Telegram")]
+  gh[("GitHub<br/>public repo, protected master")]
 
-actor "Admin (dozo)" as admin
-actor "Phone" as phone
+  subgraph mini["Mac mini"]
+    subgraph agent["dozo.agent01 (untrusted)"]
+      claude["Claude Code<br/>Remote Control, claude -p"]
+      runner["Actions runner<br/>agent.yml, pr-issue-link.yml"]
+      plancli["plan_cli.py"]
+    end
+    subgraph sync["_garminsync «planned»"]
+      syncd["LaunchDaemon<br/>dozo-garmin.sync «planned»"]
+      daily["daily_sync.py<br/>activities, wellness, signals"]
+      cal["sync_calendar.py «planned»<br/>weeks/*.yaml → calendar"]
+      notify["notify.py"]
+      secrets[/"garmin_tokens.json<br/>.env: garmin_app, TELEGRAM_*"/]
+    end
+    subgraph pgu["_garminpg"]
+      pg[("Postgres 19<br/>garmin_owner, garmin_app,<br/>garmin_agent «planned»")]
+    end
+    share[/"/opt/dozo-agent-share<br/>read-only for agent"/]
+  end
 
-cloud "Garmin Connect" as garmin
-cloud "Telegram" as tg
-cloud "GitHub\n(public repo, protected master)" as gh
+  phone -->|prompts| claude
+  gh -->|labelled issues| runner
+  claude -->|branch + PR| gh
+  admin -->|review + merge| gh
+  gh -->|"reset to origin/master<br/>(code only via merged PR)"| syncd
 
-node "Mac mini" {
-  package "dozo.agent01 (untrusted)" {
-    component "Claude Code\n(Remote Control, claude -p)" as claude
-    component "Actions runner\n(agent.yml, pr-issue-link.yml)" as runner
-    component "plan_cli.py" as plancli
-  }
+  syncd --> daily
+  syncd --> cal
+  daily -->|"token resume (ADR 0004)"| garmin
+  cal -->|schedule / update workouts| garmin
+  daily -->|write as garmin_app| pg
+  cal -->|workout ID mapping| pg
+  daily --> notify
+  notify -->|alerts, failures| tg
 
-  package "_garminsync «planned»" {
-    component "LaunchDaemon\ndozo-garmin.sync «planned»" as syncd
-    component "daily_sync.py\n(activities, wellness, signals)" as daily
-    component "sync_calendar.py «planned»\n(weeks/*.yaml → calendar)" as cal
-    component "notify.py" as notify
-    file "garmin_tokens.json\n.env (garmin_app, TELEGRAM_*)" as secrets
-  }
-
-  package "_garminpg" {
-    database "Postgres 19\nroles: garmin_owner,\ngarmin_app, garmin_agent «planned»" as pg
-  }
-
-  folder "/opt/dozo-agent-share\n(read-only for agent)" as share
-}
-
-phone --> claude : prompts
-gh --> runner : labelled issues
-claude --> gh : branch + PR
-admin --> gh : review + merge
-gh --> syncd : git reset to origin/master\n(code only via merged PR)
-
-syncd --> daily
-syncd --> cal
-daily --> garmin : token resume (ADR 0004)
-cal --> garmin : schedule / update workouts
-daily --> pg : write as garmin_app
-cal --> pg : workout ID mapping
-daily --> notify
-notify --> tg : alerts, failures
-
-claude --> pg : garmin_agent:\nSELECT all; write planned_workouts, injury_log
-plancli --> pg
-claude ..> share : read
-admin --> secrets : sudo -u _garminsync\nbootstrap_auth.py
-@enduml
+  claude -->|"garmin_agent: SELECT all,<br/>write planned_workouts, injury_log"| pg
+  plancli --> pg
+  claude -.->|read| share
+  admin -->|"sudo -u _garminsync<br/>bootstrap_auth.py"| secrets
 ```
 
 - **Trust boundary.** `dozo.agent01` runs Claude and the Actions runner
@@ -78,34 +70,31 @@ admin --> secrets : sudo -u _garminsync\nbootstrap_auth.py
 
 ## Daily data flow
 
-```plantuml
-@startuml
-title Daily data flow (target)
+```mermaid
+sequenceDiagram
+  participant L as launchd
+  participant S as _garminsync repo/
+  participant GH as GitHub
+  participant G as Garmin Connect
+  participant P as Postgres
+  participant T as Telegram
+  participant C as Claude (agent)
+  actor A as Admin
 
-participant "launchd" as L
-participant "_garminsync\nrepo/" as S
-participant "GitHub" as GH
-participant "Garmin Connect" as G
-database "Postgres" as P
-participant "Telegram" as T
-participant "Claude (agent)" as C
-actor "Admin" as A
-
-L -> S : StartCalendarInterval (e.g. 07:00)
-S -> GH : fetch, reset --hard origin/master
-S -> G : resume token, fetch activities + wellness
-G --> S : data (+ rotated token, saved locally)
-S -> P : upsert activities, laps, wellness_daily
-S -> P : detect → signals, sync_log
-S -> T : anomaly / failure alerts
-S -> P : read planned_workouts
-S -> G : sync_calendar: diff weeks/*.yaml vs calendar\nupload / update / unschedule
-note over C,A : Planning loop
-C -> P : SELECT (analysis)
-C -> GH : PR editing training_plan/weeks/*.yaml
-A -> GH : review + merge
-note right of GH : next run picks it up
-@enduml
+  L->>S: StartCalendarInterval (e.g. 07:00)
+  S->>GH: fetch, reset --hard origin/master
+  S->>G: resume token, fetch activities + wellness
+  G-->>S: data (+ rotated token, saved locally)
+  S->>P: upsert activities, laps, wellness_daily
+  S->>P: detect → signals, sync_log
+  S->>T: anomaly / failure alerts
+  S->>P: read planned_workouts
+  S->>G: sync_calendar: diff weeks/*.yaml vs calendar (upload / update / unschedule)
+  Note over C,A: Planning loop
+  C->>P: SELECT (analysis)
+  C->>GH: PR editing training_plan/weeks/*.yaml
+  A->>GH: review + merge
+  Note right of GH: next run picks it up
 ```
 
 ## What exists today
