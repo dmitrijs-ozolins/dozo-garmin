@@ -491,8 +491,8 @@ set them as if the agent were an untrusted user.
 3. **No shared spots for data.** Every user can read `/Users/Shared`,
    `/tmp` and any external drive set to *Ignore ownership on this volume*
    (Finder → Get Info). Don't put files you want kept from the agent
-   there. Copy files to the agent over `scp` or AirDrop into its own home
-   folder.
+   there. To hand the agent files it may read but not change, use the
+   share in §11.2.
 4. **Keep the admin's tools admin-owned.** The agent must not be able to
    write to `/opt/homebrew` or `/Applications`. Otherwise it could
    replace a binary that the admin later runs, and the next `brew` run
@@ -553,6 +553,51 @@ sudo zsh ~/audit_mac_mini.sh      # default user: dozo.agent01
 ```
 
 Rerun it after adding a user, macOS upgrades and changes to Sharing.
+
+### 11.2 Read-only share for the agent
+
+`/opt/dozo-agent-share` is where the admin puts data files for the agent.
+The admin owns the folder and the files. The group `agentshare`, holding
+only `dozo.agent01`, can read them. Nobody else can enter. The agent can't
+add, change, rename or delete anything there. It sits in `/opt`, not in
+the agent's home, where the agent could rename it, and not in
+`/Users/Shared`, which every user can read (point 3).
+
+```bash
+# as the admin: a group with only the agent in it
+sudo dseditgroup -o create -r "dozo.agent01 read-only share" agentshare
+sudo dseditgroup -o edit -a dozo.agent01 -t user agentshare
+
+# the folder: admin writes, the group reads, others get nothing.
+# setgid (the 2 in 2750) gives new files the agentshare group.
+sudo install -d -o "$USER" -g agentshare -m 2750 /opt/dozo-agent-share
+```
+
+Add files as the admin, readable by the group only:
+
+```bash
+install -m 640 ~/some-data.yml /opt/dozo-agent-share/
+```
+
+Files saved straight into the folder (Finder, an editor) get your default
+`644`. That's still closed to other users, because the folder is `750`;
+the audit flags it as a warning. Fix with
+`chmod 640 /opt/dozo-agent-share/*`.
+
+Check from the agent's side:
+
+```bash
+sudo -u dozo.agent01 ls -l /opt/dozo-agent-share             # lists files
+sudo -u dozo.agent01 touch /opt/dozo-agent-share/x           # Permission denied
+sudo -u dozo.agent01 rm /opt/dozo-agent-share/some-data.yml  # Permission denied
+```
+
+- Processes already running as `dozo.agent01` (the runner, Claude
+  sessions) see the new group only after the agent logs in again or the
+  mini reboots.
+- Anything here is as readable to the agent as its own files: a confused
+  agent could commit it to this public repo. Only put data here that the
+  agent is meant to have.
 
 ## 12. Postgres (admin)
 

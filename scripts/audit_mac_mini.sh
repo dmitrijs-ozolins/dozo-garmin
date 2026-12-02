@@ -91,6 +91,26 @@ else
   pass "No $PGUSER_SVC user (Postgres not set up)"
 fi
 
+print "== Read-only share (§11.2)"
+SHARE=/opt/dozo-agent-share
+if [[ -d $SHARE ]]; then
+  sowner=$(owner "$SHARE")
+  allow "$SHARE is owned by an admin, not $AGENT (now $sowner)" \
+    sh -c "[ '$sowner' != '$AGENT' ] && dseditgroup -o checkmember -m '$sowner' admin"
+  allow "$SHARE is 750 (now $(mode "$SHARE"))" test "$(mode "$SHARE")" = 750
+  allow "$SHARE group is agentshare (now $(stat -f %Sg "$SHARE"))" \
+    test "$(stat -f %Sg "$SHARE")" = agentshare
+  ingroup=$(dscl . -read /Groups/agentshare GroupMembership 2>/dev/null | cut -d' ' -f2-)
+  allow "agentshare holds only $AGENT (now: ${ingroup:-nobody})" test "$ingroup" = "$AGENT"
+  allow "$AGENT can list $SHARE" as_agent ls "$SHARE"
+  for f in $SHARE $SHARE/**/*(DN); do
+    deny "$AGENT can't write ${f#$SHARE/}" as_agent test -w "$f"
+    [[ -f $f ]] && (( $(mode "$f") % 10 != 0 )) && warn "${f#$SHARE/} is $(mode "$f"), use 640"
+  done
+else
+  print "skip  no $SHARE"
+fi
+
 print "== Machine"
 allow "FileVault is on" sh -c 'fdesetup status | grep -q "FileVault is On"'
 allow "Firewall is on" sh -c '/usr/libexec/ApplicationFirewall/socketfilterfw --getglobalstate | grep -q enabled'
