@@ -27,7 +27,7 @@ from dotenv import load_dotenv
 
 from garmin_sync.activities import fetch_activities, fetch_laps, to_activity_row, to_lap_row
 from garmin_sync.auth import dump_tokens, login_from_env
-from garmin_sync.db import connect, init_db, log_sync_run, upsert_activity, upsert_laps, upsert_wellness_day
+from garmin_sync.db import connect, log_sync_run, upsert_activity, upsert_laps, upsert_wellness_day
 from garmin_sync.notify import format_signals_message, send_telegram_message
 from garmin_sync.signals import run_all_checks
 from garmin_sync.wellness import fetch_wellness_day
@@ -48,7 +48,6 @@ def main() -> None:
     load_dotenv()
     day = args.date or (dt.datetime.now(dt.timezone.utc).date() - dt.timedelta(days=1)).isoformat()
 
-    init_db()
     garmin = login_from_env()
     logger.info("Logged in as %s. Syncing %s", garmin.full_name or garmin.display_name, day)
 

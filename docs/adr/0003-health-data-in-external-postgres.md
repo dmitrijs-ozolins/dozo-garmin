@@ -1,6 +1,8 @@
 # ADR 0003: Health data in external Postgres, not in the public repo
 
-- **Status:** Accepted
+- **Status:** Accepted; where Postgres runs (option 3's "Supabase free
+  tier or similar") superseded by [ADR 0009](0009-local-postgres-on-mac-mini.md).
+  The data split below still holds.
 - **Date:** 2026-08-27, revised 2026-09-22 (recorded retroactively 2026-11-06)
 - **Deciders:** Dmitrijs Ozolins
 

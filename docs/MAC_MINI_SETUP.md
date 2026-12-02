@@ -139,9 +139,7 @@ uv pip install --python .venv -r requirements.txt
 ## 5. Secrets (agent)
 
 `.env` (`DATABASE_URL`, `TELEGRAM_BOT_TOKEN`, `TELEGRAM_CHAT_ID`) is
-never in git. Create it from the template and fill in the values (or
-copy the laptop's with AirDrop / `scp` if the mini should share the
-laptop's database):
+never in git. Create it from the template and fill in the values:
 
 ```bash
 cd ~/Projects/dozo-garmin
@@ -149,7 +147,9 @@ cp .env.example .env && chmod 600 .env
 ```
 
 Only the database and Telegram scripts need it; pushing workouts to
-Garmin doesn't. The agent can't read it (deny rule in step 7.3).
+Garmin doesn't. Claude can't read it (deny rule in step 7.3).
+`DATABASE_URL` points at the Postgres on this mini, with the `garmin_app`
+password from §12.6 (format in §12.7).
 
 ## 6. Garmin login (agent)
 
@@ -554,6 +554,192 @@ sudo zsh ~/audit_mac_mini.sh      # default user: dozo.agent01
 
 Rerun it after adding a user, macOS upgrades and changes to Sharing.
 
+## 12. Postgres (admin)
+
+Why it's set up this way:
+[ADR 0009](adr/0009-local-postgres-on-mac-mini.md). In short, the server is
+a LaunchDaemon running as the hidden service user `_garminpg`, never as the
+admin or the agent. The agent connects as `garmin_app`, which can only
+SELECT, INSERT and UPDATE. Nothing listens on the network.
+
+Run everything as the admin, from **the admin's own clone** of the repo.
+Never use the agent's `~dozo.agent01/Projects/…`: these files get installed
+as root.
+
+```bash
+cd ~/Projects/dozo-garmin && git pull     # the admin's clone
+```
+
+The blocks below that use `$PG` set it first, so each one also works in a
+fresh terminal.
+
+### 12.1 Install
+
+```bash
+brew install postgresql@19
+ls /opt/homebrew/opt/postgresql@19/bin/initdb    # must exist
+```
+
+Never run `brew services start postgresql@19`. That would start a second
+server as the admin, from Homebrew's own data directory.
+
+### 12.2 Service user
+
+Pick an ID below 500, so macOS hides the user. It must be unused as both a
+user ID and a group ID, so both commands must print nothing:
+
+```bash
+dscl . -list /Users UniqueID | awk '$2==451'
+dscl . -list /Groups PrimaryGroupID | awk '$2==451'
+
+sudo dscl . -create /Groups/_garminpg
+sudo dscl . -create /Groups/_garminpg PrimaryGroupID 451
+sudo dscl . -create /Groups/_garminpg Password '*'
+sudo dscl . -create /Users/_garminpg
+sudo dscl . -create /Users/_garminpg UniqueID 451
+sudo dscl . -create /Users/_garminpg PrimaryGroupID 451
+sudo dscl . -create /Users/_garminpg UserShell /usr/bin/false
+sudo dscl . -create /Users/_garminpg NFSHomeDirectory /var/empty
+sudo dscl . -create /Users/_garminpg RealName "dozo-garmin Postgres"
+sudo dscl . -create /Users/_garminpg Password '*'
+sudo dscl . -create /Users/_garminpg IsHidden 1
+id _garminpg        # uid=451(_garminpg) gid=451(_garminpg)
+```
+
+It has no password, no shell, no home folder and no admin rights. Nothing
+can log in as it. Only root can act as it, with `sudo -u`.
+
+### 12.3 Data directory
+
+```bash
+PG=/opt/homebrew/opt/postgresql@19/bin
+sudo install -d -o root -g wheel -m 755 /opt/garmin-pg
+sudo install -d -o _garminpg -g _garminpg -m 700 \
+  /opt/garmin-pg/data /opt/garmin-pg/run /opt/garmin-pg/log
+cd /tmp && sudo -u _garminpg "$PG/initdb" -D /opt/garmin-pg/data \
+  --auth-local=peer --auth-host=scram-sha-256 --encoding=UTF8 --locale=en_US.UTF-8
+cd ~/Projects/dozo-garmin
+```
+
+The superuser is named after the OS user, `_garminpg`, so `peer` login
+works without a user map.
+
+### 12.4 Config
+
+These commands replace initdb's `pg_hba.conf` and add
+[`postgres/garmin.conf`](../postgres/garmin.conf): localhost only, socket
+in `/opt/garmin-pg/run`, logs in `/opt/garmin-pg/log`.
+
+```bash
+sudo install -o _garminpg -g _garminpg -m 600 \
+  postgres/garmin.conf postgres/pg_hba.conf /opt/garmin-pg/data/
+echo "include 'garmin.conf'" | sudo -u _garminpg tee -a /opt/garmin-pg/data/postgresql.conf >/dev/null
+```
+
+### 12.5 Start the server
+
+```bash
+sudo install -o root -g wheel -m 644 launchd/dozo-garmin.postgres.plist /Library/LaunchDaemons/
+sudo launchctl bootstrap system /Library/LaunchDaemons/dozo-garmin.postgres.plist
+sudo launchctl print system/dozo-garmin.postgres | grep -E 'state|pid'   # state = running
+sudo lsof -nP -iTCP:5432 -sTCP:LISTEN     # 127.0.0.1 and [::1] only
+```
+
+It starts at every boot, before anyone logs in. If it doesn't come up,
+look in `sudo cat /opt/garmin-pg/log/launchd.log` and
+`sudo sh -c 'tail -20 /opt/garmin-pg/log/postgresql-*.log'`.
+
+After changing the plist, reload it. `bootstrap` alone doesn't replace a
+job that's already loaded:
+
+```bash
+sudo launchctl bootout system/dozo-garmin.postgres
+sudo install -o root -g wheel -m 644 launchd/dozo-garmin.postgres.plist /Library/LaunchDaemons/
+sudo launchctl bootstrap system /Library/LaunchDaemons/dozo-garmin.postgres.plist
+```
+
+### 12.6 Database, roles, schema
+
+[`postgres/roles.sql`](../postgres/roles.sql) creates the `garmin`
+database and two roles. `garmin_owner` (NOLOGIN) owns the tables.
+`garmin_app` gets SELECT, INSERT and UPDATE.
+Then apply [`garmin_sync/schema.sql`](../garmin_sync/schema.sql) as the
+owner. Both files go in through stdin, because `_garminpg` can't read your
+home folder.
+
+```bash
+PG=/opt/homebrew/opt/postgresql@19/bin
+sudo -u _garminpg "$PG/psql" -h /opt/garmin-pg/run -d postgres \
+  -v ON_ERROR_STOP=1 -f - < postgres/roles.sql
+sudo -u _garminpg "$PG/psql" -h /opt/garmin-pg/run -d garmin \
+  -v ON_ERROR_STOP=1 -c "SET ROLE garmin_owner" -f - < garmin_sync/schema.sql
+```
+
+Rerun the second command whenever `schema.sql` gains a table. The sync
+never creates tables itself. If a table is missing, it fails with
+`relation "…" does not exist`.
+
+Set the `garmin_app` password. Use hex, so it needs no escaping in a URL.
+Use `\password` so it stays out of shell history and `ps`. `PSQL_HISTORY`
+stops psql, running as `_garminpg` but with your `HOME`, from trying to
+write `~/.psql_history` (it can't, and would say so on `\q`). Generate the
+password in your terminal and paste it into the agent's `.env` (§12.7)
+directly — never into a file in this repo:
+
+```bash
+PG=/opt/homebrew/opt/postgresql@19/bin
+openssl rand -hex 24
+sudo -u _garminpg env PSQL_HISTORY=/dev/null "$PG/psql" -h /opt/garmin-pg/run -d postgres
+#   \password garmin_app
+#   \q
+```
+
+### 12.7 Agent connection (agent)
+
+As `dozo.agent01`, in `~/Projects/dozo-garmin/.env` (step 5), with the
+`garmin_app` password:
+
+```bash
+DATABASE_URL=postgresql://garmin_app:<hex>@localhost:5432/garmin
+```
+
+Check that it connects, and that it **can't** delete, truncate or create
+tables. Each statement runs inside a transaction that is rolled back.
+Every line should say `denied`:
+
+```bash
+cd ~/Projects/dozo-garmin
+.venv/bin/python scripts/plan_cli.py list-workouts    # no error (empty is fine)
+.venv/bin/python - <<'EOF'
+import os, psycopg
+from dotenv import load_dotenv
+load_dotenv()
+with psycopg.connect(os.environ["DATABASE_URL"]) as conn:
+    for sql in ("DELETE FROM sync_log", "TRUNCATE sync_log", "DROP TABLE sync_log",
+                "CREATE TABLE t (x int)", "COPY sync_log TO PROGRAM 'id'"):
+        try:
+            conn.execute(sql)
+            print("ALLOWED (bad):", sql)
+        except psycopg.errors.InsufficientPrivilege:
+            print("denied:", sql)
+        conn.rollback()
+EOF
+```
+
+### 12.8 Upgrades and checks
+
+- **Minor updates** (`brew upgrade postgresql@19`): restart the server with
+  `sudo launchctl kickstart -k system/dozo-garmin.postgres`.
+- **A new major version** (20): needs `pg_upgrade` or a dump and restore,
+  plus the new path in the plist. Plan it as its own issue.
+- **Backups:** none yet. Add them as their own issue once a backup disk
+  exists.
+- **After any change**, rerun the audit (§11.1). Its Postgres checks:
+  - the server runs only as `_garminpg`
+  - `/opt/garmin-pg/*` is `700` and the agent can't enter it
+  - `pg_hba.conf` has no `trust` line
+  - the server listens on loopback only
+
 ## Troubleshooting
 
 | Symptom | Fix |
@@ -566,6 +752,10 @@ Rerun it after adding a user, macOS upgrades and changes to Sharing.
 | `git push` asks for credentials | Remote is HTTPS — `git remote set-url origin git@github.com:dmitrijs-ozolins/dozo-garmin.git` |
 | `Host key verification failed` | First SSH connection — run `ssh -T git@github.com` and check the fingerprint (step 3) |
 | `brew install` → permission denied | Homebrew belongs to the admin account — install as admin, or per user (gh: step 2) |
+| Server log: `postmaster became multithreaded during startup` | The plist lacks `LC_ALL` — reinstall the current `launchd/dozo-garmin.postgres.plist` and reload it (§12.5) |
+| Sync: `connection refused` on localhost:5432 | Server not running: `sudo launchctl print system/dozo-garmin.postgres`, then `/opt/garmin-pg/log/` (§12.5) |
+| Sync: `password authentication failed for user "garmin_app"` | `.env` password doesn't match — reset it with `\password garmin_app` (§12.6) |
+| Sync: `relation "…" does not exist` / `permission denied for table` | Schema not applied, or a new table — rerun the `schema.sql` command in §12.6 |
 | `ExecutableStep() takes no arguments` | `pydantic` missing — reinstall `requirements.txt` (step 4) |
 | `gh` not found from Claude | Claude's shell doesn't read `~/.zprofile`; use `~/.local/bin/gh` |
 | Labelled issue, nothing happens | Runner offline (Settings → Actions → Runners), the label was added by someone else / by a bot, or the issue wasn't opened by you |
