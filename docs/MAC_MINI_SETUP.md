@@ -680,12 +680,16 @@ never creates tables itself. If a table is missing, it fails with
 `relation "…" does not exist`.
 
 Set the `garmin_app` password. Use hex, so it needs no escaping in a URL.
-Use `\password` so it stays out of shell history and `ps`:
+Use `\password` so it stays out of shell history and `ps`. `PSQL_HISTORY`
+stops psql, running as `_garminpg` but with your `HOME`, from trying to
+write `~/.psql_history` (it can't, and would say so on `\q`). Generate the
+password in your terminal and paste it into the agent's `.env` (§12.7)
+directly — never into a file in this repo:
 
 ```bash
 PG=/opt/homebrew/opt/postgresql@19/bin
 openssl rand -hex 24
-sudo -u _garminpg "$PG/psql" -h /opt/garmin-pg/run -d postgres
+sudo -u _garminpg env PSQL_HISTORY=/dev/null "$PG/psql" -h /opt/garmin-pg/run -d postgres
 #   \password garmin_app
 #   \q
 ```
