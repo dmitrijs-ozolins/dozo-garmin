@@ -60,6 +60,12 @@ reach, so the daily sync is manual-only for now (see Phase 1 below).
    `~/.dozo-garmin/garmin_tokens.json` — deliberately outside the repo.
    The script prints the exact next steps; the short version:
 
+   > On the Mac mini the daily sync runs as the `_garminsync` service user
+   > instead, with its own token and `.env`
+   > ([MAC_MINI_SETUP §13](docs/MAC_MINI_SETUP.md), ADR 0010). The GitHub
+   > Actions secrets below stay until that cut-over is verified and the
+   > workflow is retired.
+
 4. **Set GitHub Actions secrets** (repo Settings → Secrets and variables →
    Actions):
 

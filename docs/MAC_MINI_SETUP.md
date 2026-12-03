@@ -138,46 +138,35 @@ uv pip install --python .venv -r requirements.txt
 
 ## 5. Secrets (agent)
 
-`.env` (`DATABASE_URL`, `TELEGRAM_BOT_TOKEN`, `TELEGRAM_CHAT_ID`) is
-never in git. Create it from the template and fill in the values:
+The agent's `.env` holds **only** `DATABASE_URL`, as the restricted
+`dozo_agent` role (password from §12.6, format in §12.7). It is never in
+git. The Garmin token, the `garmin_sync` password and the alert bot's
+Telegram token belong to the sync service user (§13,
+[ADR 0010](adr/0010-sync-service-user-holds-garmin-credentials.md)); the
+audit fails if they turn up in the agent's home.
 
 ```bash
 cd ~/Projects/dozo-garmin
 cp .env.example .env && chmod 600 .env
+# set DATABASE_URL; leave GARMIN_TOKENS and TELEGRAM_* empty
 ```
 
-Only the database and Telegram scripts need it; pushing workouts to
-Garmin doesn't. Claude can't read it (deny rule in step 7.3).
-`DATABASE_URL` points at the Postgres on this mini, with the `dozo_agent`
-password from §12.6 (format in §12.7).
+Claude can't read it (deny rule in step 7.3).
 
-## 6. Garmin login (agent)
+## 6. Garmin (agent: dry runs only)
 
-Log in **fresh** on the mini — don't copy the laptop's token file. A
-separate login is a separate session, so the mini, the laptop and the
-GitHub Actions secret don't invalidate each other's refresh tokens
-(ADR 0004).
-
-```bash
-cd ~/Projects/dozo-garmin
-.venv/bin/python scripts/bootstrap_auth.py      # email, password, MFA code
-chmod 600 ~/.dozo-garmin/garmin_tokens.json
-```
-
-Ignore the script's closing hint to run `gh secret set GARMIN_TOKENS` —
-that would overwrite the GitHub Actions session with the mini's.
-
-Verify without writing anything to Garmin. The dry run only builds the
-workouts (it never logs in), so check the token separately:
+The agent does **not** log in to Garmin and holds no token: the sync
+service user has its own session (§13.4). The agent can still build
+workouts; the dry run never logs in:
 
 ```bash
 .venv/bin/python scripts/push_week_runs.py --week 8 --dry-run
-.venv/bin/python -c 'from garminconnect import Garmin
-from garmin_sync.auth import DEFAULT_TOKENSTORE
-g = Garmin(); g.login(str(DEFAULT_TOKENSTORE)); print("token OK")'
 ```
 
 (Use the latest week number in `WEEKS` in `scripts/push_week_runs.py`.)
+A real push needs the token, so the admin runs it as `_garminsync` from
+merged `master` (§13.6), until the scheduled calendar sync exists
+([AUTOMATION_PLAN](AUTOMATION_PLAN.md) step 2).
 
 ## 7. Claude Code (agent)
 
@@ -340,9 +329,12 @@ claude --channels plugin:telegram@claude-plugins-official --permission-mode acce
 Message the bot → it replies with a pairing code →
 `/telegram:access pair <code>` → `/telegram:access policy allowlist`.
 
-The existing sync-alert bot (`garmin_sync/notify.py`) only sends, so it
-can be reused for the channel — alerts and replies then share one chat.
-A separate bot keeps them apart.
+Use a **separate bot** for this channel. The plugin keeps its token in
+the agent's `~/.claude`, so reusing the sync-alert bot would hand the
+agent that token and undo
+[ADR 0010](adr/0010-sync-service-user-holds-garmin-credentials.md). The
+alert bot's token (`garmin_sync/notify.py`) lives only in the service's
+`.env` (§13.3).
 
 ## 10. GitHub Actions runner: issue label → work on the mini
 
@@ -761,9 +753,7 @@ each password in your terminal and paste it straight where it goes —
 never into a file in this repo:
 
 - `dozo_agent` → the agent's `.env` (§12.7);
-- `garmin_sync` → the sync service's `.env` (ADR 0010). Until that service
-  exists, nothing on the mini uses `garmin_sync`; set it when you set up
-  the service.
+- `garmin_sync` → the sync service's `.env` (§13.3). Never the agent's.
 
 ```bash
 PG=/opt/homebrew/opt/postgresql@19/bin
@@ -960,9 +950,63 @@ sudo tail -n 30 /opt/garmin-sync/log/sync.log
 ```
 
 After changing the plist: `bootout`, `install`, `bootstrap`, as in §12.5.
-A failed run shows in the log and as a non-zero `last exit code` in
-`sudo launchctl print system/dozo-garmin.sync`; Telegram alerts on failure
-come later (AUTOMATION_PLAN step 3).
+
+A failed run sends a Telegram alert, and shows in the log and as a
+non-zero `last exit code` in `sudo launchctl print system/dozo-garmin.sync`.
+A failure is retried once after 15 minutes, except when the Garmin session
+is gone: then the alert says to re-bootstrap (§13.4). If `git fetch`
+fails, the last-known-good checkout runs and the alert says so.
+
+Rotate the log monthly, keeping a year:
+
+```bash
+sudo install -o root -g wheel -m 644 \
+  launchd/dozo-garmin-sync.newsyslog.conf /etc/newsyslog.d/dozo-garmin-sync.conf
+```
+
+The log folder is closed to the agent; it sees run results in the
+`sync_log` table. If it needs a detail, paste it a redacted excerpt.
+
+### 13.6 Calendar push (until the scheduled calendar sync exists)
+
+Only from merged `master`, and always `--dry-run` first:
+
+```bash
+cd /
+P="sudo -u _garminsync -H /opt/garmin-sync/.venv/bin/python /opt/garmin-sync/repo/scripts/push_week_runs.py"
+sudo -u _garminsync -H git -C /opt/garmin-sync/repo pull --quiet --ff-only
+$P --week 8 --dry-run
+$P --week 8
+```
+
+### 13.7 Migrating from the agent's secrets
+
+After §13.5 and a day of scheduled runs, as the admin:
+
+1. Delete the agent's Garmin token:
+   `sudo rm ~dozo.agent01/.dozo-garmin/garmin_tokens.json`.
+2. In the agent's `.env`, keep only `DATABASE_URL` as `dozo_agent`; empty
+   `GARMIN_TOKENS` and `TELEGRAM_*`.
+3. Rotate what the agent has seen:
+   - the `garmin_sync` password: it is the old `garmin_app` one, which
+     the agent's `.env` held, unless you set a new one in §13.3;
+   - the alert bot's token: `/revoke` in BotFather, and put the new one
+     only in the service's `.env`.
+4. Run the audit (§11.1). "Agent's own secrets" and "Sync service" must
+   have no FAIL or WARN.
+5. Later ([AUTOMATION_PLAN](AUTOMATION_PLAN.md) step 4): disable
+   `daily-sync.yml` and delete the `GARMIN_TOKENS` and `GH_SECRETS_PAT`
+   secrets. Only one place should own the Garmin session.
+
+### 13.8 Upkeep
+
+- **Garmin session gone** (the alert says so, roughly yearly): §13.4.
+- **Review with care** any PR that touches `scripts/sync_service.sh`, the
+  plist, `garmin_sync/` or `requirements.txt` (Dependabot's too): once
+  merged, the service runs it with the credentials.
+- The audit can't check GitHub: now and then confirm that the `master`
+  ruleset still requires a PR.
+- After any change, rerun the audit (§11.1).
 
 ## Troubleshooting
 

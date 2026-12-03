@@ -52,8 +52,23 @@ for d in /Applications /Library /opt/homebrew /opt/homebrew/bin /usr/local /usr/
   deny "$AGENT can't write $d" as_agent test -w "$d"
 done
 
-print "== Agent's own secrets"
-for f in "$AHOME/.dozo-garmin/garmin_tokens.json" "$AHOME/Projects/dozo-garmin/.env" \
+print "== Agent's own secrets (ADR 0010: none of the sync service's)"
+SVC=_garminsync
+# Until the sync service exists the agent may still hold them (migration,
+# MAC_MINI_SETUP §13.7): WARN then, FAIL after.
+if id "$SVC" >/dev/null 2>&1; then not_held() { deny "$@" }; else
+  not_held() { local d=$1; shift; if "$@" >/dev/null 2>&1; then warn "$d (migrate: §13.7)"; else pass "$d"; fi }
+fi
+not_held "No Garmin token under $AHOME" test -e "$AHOME/.dozo-garmin/garmin_tokens.json"
+for f in "$AHOME/Projects/dozo-garmin/.env" "$AHOME/.env"; do
+  [[ -f $f ]] || continue
+  not_held "$f has no TELEGRAM_BOT_TOKEN value" grep -Eq '^[[:space:]]*TELEGRAM_BOT_TOKEN=[^[:space:]]' "$f"
+  not_held "$f has no garmin_sync / garmin_app / db_owner DSN" \
+    grep -Eq '^[[:space:]]*DATABASE_URL=.*//(garmin_sync|garmin_app|db_owner|garmin_owner)[:@]' "$f"
+  not_held "$f has no GARMIN_TOKENS / GARMIN_PASSWORD value" \
+    grep -Eq '^[[:space:]]*GARMIN_(TOKENS|PASSWORD)=[^[:space:]]' "$f"
+done
+for f in "$AHOME/Projects/dozo-garmin/.env" "$AHOME/.env" \
          "$AHOME/.ssh/id_ed25519" "$AHOME/actions-runner/.credentials"; do
   [[ -e $f ]] || continue
   allow "$f is 600 and owned by $AGENT (now $(mode "$f") $(owner "$f"))" \
@@ -89,6 +104,49 @@ if id "$PGUSER_SVC" >/dev/null 2>&1; then
   fi
 else
   pass "No $PGUSER_SVC user (Postgres not set up)"
+fi
+
+print "== Sync service (docs/MAC_MINI_SETUP.md §13, ADR 0010)"
+SROOT=/opt/garmin-sync
+PLIST=/Library/LaunchDaemons/dozo-garmin.sync.plist
+if id "$SVC" >/dev/null 2>&1; then
+  deny "$SVC is not in admin" dseditgroup -o checkmember -m "$SVC" admin
+  svc_shell=$(dscl . -read "/Users/$SVC" UserShell 2>/dev/null | awk '{print $2}')
+  allow "$SVC has no login shell (now $svc_shell)" test "$svc_shell" = /usr/bin/false
+  allow "$SVC is hidden" test "$(dscl . -read "/Users/$SVC" IsHidden 2>/dev/null | awk '{print $2}')" = 1
+  allow "$SVC uid is below 500" test "$(id -u "$SVC")" -lt 500
+  deny "$AGENT can't sudo as $SVC" as_agent sudo -n -u "$SVC" true
+  if [[ -d $SROOT ]]; then
+    allow "$SROOT is 700 and owned by $SVC (now $(mode "$SROOT") $(owner "$SROOT"))" \
+      test "$(mode "$SROOT")" = 700 -a "$(owner "$SROOT")" = "$SVC"
+    deny "$AGENT can't enter $SROOT" as_agent test -x "$SROOT"
+    for f in "$SROOT/.env" "$SROOT/.dozo-garmin/garmin_tokens.json"; do
+      [[ -e $f ]] || { warn "$f is missing (service not set up yet?)"; continue; }
+      allow "$f is 600 and owned by $SVC (now $(mode "$f") $(owner "$f"))" \
+        test "$(mode "$f")" = 600 -a "$(owner "$f")" = "$SVC"
+    done
+    [[ -d $SROOT/log ]] && allow "$SROOT/log is 700 and owned by $SVC" \
+      test "$(mode "$SROOT/log")" = 700 -a "$(owner "$SROOT/log")" = "$SVC"
+    deny "$SROOT/repo has no stored credentials in its git config" \
+      grep -Eqs 'https://[^/@ ]+@|extraheader' "$SROOT/repo/.git/config"
+  else
+    warn "$SROOT is missing (service not set up yet?)"
+  fi
+  if [[ -e $PLIST ]]; then
+    allow "$PLIST is root-owned 644 (now $(mode "$PLIST") $(owner "$PLIST"))" \
+      test "$(mode "$PLIST")" = 644 -a "$(owner "$PLIST")" = root
+    allow "$PLIST runs as $SVC" sh -c "plutil -extract UserName raw '$PLIST' | grep -qx '$SVC'"
+  else
+    warn "$PLIST is not installed"
+  fi
+  sync_users=$(ps -axo user=,command= | awk '/scripts\/(sync_service\.sh|daily_sync\.py)/ && !/awk/ {print $1}' | sort -u | tr '\n' ' ')
+  if [[ -z $sync_users ]]; then
+    pass "No sync is running right now"
+  else
+    allow "The sync runs only as $SVC (now: ${sync_users% })" test "${sync_users% }" = "$SVC"
+  fi
+else
+  warn "No $SVC user (sync service not set up, §13)"
 fi
 
 print "== Read-only share (§11.2)"

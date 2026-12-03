@@ -55,22 +55,20 @@ automatically, on a schedule, from a dedicated Mac mini — no manual
 
 ### 3. Mac mini runtime (launchd)
 
-- Repo cloned on the mini, `.venv` + `pip install -r requirements.txt`,
-  `.env` with `DATABASE_URL` (+ Telegram vars).
-- Run `scripts/bootstrap_auth.py` on the mini once; token lives at
-  `~/.dozo-garmin/garmin_tokens.json`. Residential IP → much less
-  CAPTCHA risk than GitHub's datacenter runners.
-- LaunchAgent plist in `~/Library/LaunchAgents/` using
-  `StartCalendarInterval` (e.g. daily sync 07:00, calendar sync right
-  after). Unlike cron, launchd runs a missed job when the machine wakes.
-- Keep the plist(s) in the repo (e.g. `launchd/`) with an install
-  script; log to `~/Library/Logs/dozo-garmin/`.
-- Keep the box up: `sudo pmset -a sleep 0 autorestart 1`, plus
-  auto-login so the LaunchAgent comes back after a power cut. With
-  FileVault on, the Mac waits for a password after a reboot — accept
-  that or disable FileVault on this machine.
-- Failures → Telegram via `garmin_sync/notify.py`, so a token that needs
-  re-bootstrapping gets noticed.
+- **Done, as a service user** ([ADR 0010](adr/0010-sync-service-user-holds-garmin-credentials.md),
+  [MAC_MINI_SETUP §13](MAC_MINI_SETUP.md)): the hidden `_garminsync` user
+  has its own clone (reset to `origin/master` before each run), `.venv`,
+  `.env` (`DATABASE_URL` + Telegram vars) and Garmin token. The agent has
+  none of these. Residential IP → much less CAPTCHA risk than GitHub's
+  datacenter runners.
+- System LaunchDaemon `launchd/dozo-garmin.sync.plist`, daily 06:30, runs
+  `scripts/sync_service.sh`; the calendar sync joins that script once
+  step 2 exists. Unlike cron, launchd runs a missed job when the machine
+  wakes. Failures → Telegram; logs in `/opt/garmin-sync/log/`.
+- Keep the box up: `sudo pmset -a sleep 0 autorestart 1`. LaunchDaemons
+  start at boot without anyone logged in, but with FileVault on the Mac
+  waits for a password after a reboot — accept that or disable FileVault
+  on this machine.
 
 ### 4. Move the daily sync off GitHub Actions
 
@@ -78,8 +76,8 @@ automatically, on a schedule, from a dedicated Mac mini — no manual
   both use the same Garmin login, whichever refreshes first breaks the
   other. One machine must own the token.
 - Run `scripts/daily_sync.py` from launchd on the mini, reading the local
-  token file (add a token-file path to `login_from_env` / or use
-  `DEFAULT_TOKENSTORE`).
+  token file. **Done** (§13): `GARMIN_TOKENS` holds the file's path, and
+  garminconnect writes the rotated token back to it.
 - Remove the `schedule:` trigger from `daily-sync.yml` (optionally keep
   `workflow_dispatch`), drop the token re-upload step, and retire the
   `GH_SECRETS_PAT` / `GARMIN_TOKENS` secrets.
