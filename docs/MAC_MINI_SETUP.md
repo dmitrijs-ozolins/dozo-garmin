@@ -911,8 +911,8 @@ atomic replace).
 ### 13.4 Garmin login
 
 A fresh login for this user (ADR 0004): your Garmin email, password and
-MFA code are typed only here, in your terminal. Ignore the script's hint
-about `gh secret set`:
+MFA code are typed only here, in your terminal. Keep the token where it
+is: never copy it to the `GARMIN_TOKENS` GitHub secret.
 
 ```bash
 cd /
