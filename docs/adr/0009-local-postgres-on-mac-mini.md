@@ -66,13 +66,16 @@ as the service user `_garminpg`. Set-up steps:
   `sudo -u _garminpg psql`, and has no password. Everything else is
   `scram-sha-256` over loopback. No `trust`.
 - **Roles** ([`postgres/roles.sql`](../../postgres/roles.sql)):
-  - `garmin_owner` (NOLOGIN) owns the tables. Schema changes run as the
-    superuser with `SET ROLE garmin_owner`, from
+  - Role names as renamed in #36 (originally `garmin_owner` and
+    `garmin_app`). ADR 0010 moves `garmin_sync` to the sync service user
+    and gives the agent its own role, `dozo_agent`.
+  - `db_owner` (NOLOGIN) owns the tables. Schema changes run as the
+    superuser with `SET ROLE db_owner`, from
     [`garmin_sync/schema.sql`](../../garmin_sync/schema.sql).
-  - `garmin_app` — the sync and `plan_cli.py`, in the agent's `.env`.
+  - `garmin_sync` — the sync and `plan_cli.py`, in the agent's `.env`.
     SELECT, INSERT, UPDATE only, via default privileges.
 - **Code.** The sync no longer runs `CREATE TABLE IF NOT EXISTS` on every
-  connect; `garmin_app` couldn't, and shouldn't.
+  connect; `garmin_sync` couldn't, and shouldn't.
 - **Backups.** None yet. When added, they should run as the admin, so
   neither the agent nor `_garminpg` can delete them.
 
@@ -80,7 +83,7 @@ as the service user `_garminpg`. Set-up steps:
 
 - No external dependency or cost; FileVault covers the data at rest.
 - **What each compromise reaches:**
-  - *Agent user* (`dozo.agent01`): rows via `garmin_app` — it can read and
+  - *Agent user* (`dozo.agent01`): rows via `garmin_sync` — it can read and
     overwrite data, not delete tables or rows, and not touch the files.
   - *Postgres server* (`_garminpg`): its own data directory and
     world-readable files. Not the admin, not Homebrew.
