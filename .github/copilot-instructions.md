@@ -13,6 +13,7 @@ moving to a dedicated Mac mini.
 
 - [README.md](../README.md) — setup and how to run.
 - [docs/PLAN.md](../docs/PLAN.md) — original design rationale.
+- [docs/ARCHITECTURE.md](../docs/ARCHITECTURE.md) — components and data flow (UML).
 - [docs/AUTOMATION_PLAN.md](../docs/AUTOMATION_PLAN.md) — current work:
   scheduled calendar updates from the Mac mini.
 - [docs/adr/](../docs/adr/) — architecture decision records.
