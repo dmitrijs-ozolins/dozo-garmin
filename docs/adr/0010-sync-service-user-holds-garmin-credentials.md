@@ -1,6 +1,8 @@
 # ADR 0010: A service user, not the agent, holds the Garmin and Telegram credentials
 
-- **Status:** Accepted (2026-12-03)
+- **Status:** Accepted (2026-12-03). Implemented in code and docs
+  ([MAC_MINI_SETUP §13](../MAC_MINI_SETUP.md)); the admin runs the
+  migration on the mini.
 - **Date:** 2026-12-02
 - **Deciders:** Dmitrijs Ozolins
 
