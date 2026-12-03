@@ -88,6 +88,9 @@ fine to judge by HR; just leave pace out ("treadmill, not compared").
     after rep 10 when stepping off the belt = strap artifact
   - 19.11 12 @ 6% (plan 14), peaks 172-177 flat; one 218 spike after
     rep 9 = strap artifact
+  - 03.12 (other gym's treadmill) 15 @ 19 → 18.9 @ 5%, 1:30 walk recovery
+    @ 7 → 6.5; peaks 172-176 → 177-181 from rep 9; rep 16 skipped at
+    HR >180. Short recovery drives the drift — keep 2' for hills
 - Next: 14 @ 19.5 @ 6%, then 19.5 → 20 km/h or 6 → 7%.
 
 ## Bike
