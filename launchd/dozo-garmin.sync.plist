@@ -1,0 +1,62 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<!--
+  dozo-garmin daily sync (docs/adr/0010, docs/MAC_MINI_SETUP.md §13).
+
+  A system LaunchDaemon running as the hidden service user _garminsync: the
+  only user that holds the Garmin token, the garmin_sync password and the
+  Telegram token. scripts/sync_service.sh resets the service's clone to
+  origin/master before each run.
+
+  Install (admin, from the admin's own checkout):
+    sudo install -o root -g wheel -m 644 launchd/dozo-garmin.sync.plist /Library/LaunchDaemons/
+    sudo launchctl bootstrap system /Library/LaunchDaemons/dozo-garmin.sync.plist
+-->
+<plist version="1.0">
+<dict>
+  <key>Label</key>
+  <string>dozo-garmin.sync</string>
+
+  <key>UserName</key>
+  <string>_garminsync</string>
+  <key>GroupName</key>
+  <string>_garminsync</string>
+
+  <key>ProgramArguments</key>
+  <array>
+    <string>/bin/zsh</string>
+    <string>/opt/garmin-sync/repo/scripts/sync_service.sh</string>
+  </array>
+  <!-- launchd sets neither HOME nor a useful PATH. HOME is where
+       garmin_sync/auth.py and uv keep their files; PATH finds git (Command
+       Line Tools) and uv (Homebrew). -->
+  <key>EnvironmentVariables</key>
+  <dict>
+    <key>HOME</key>
+    <string>/opt/garmin-sync</string>
+    <key>PATH</key>
+    <string>/opt/homebrew/bin:/usr/bin:/bin:/usr/sbin:/sbin</string>
+    <key>LC_ALL</key>
+    <string>en_US.UTF-8</string>
+  </dict>
+  <key>WorkingDirectory</key>
+  <string>/opt/garmin-sync</string>
+  <key>Umask</key>
+  <integer>63</integer> <!-- 077 -->
+
+  <!-- Daily, local time. daily_sync.py syncs yesterday (UTC). A run missed
+       while the Mac was asleep starts on wake. -->
+  <key>StartCalendarInterval</key>
+  <dict>
+    <key>Hour</key>
+    <integer>6</integer>
+    <key>Minute</key>
+    <integer>30</integer>
+  </dict>
+
+  <key>StandardOutPath</key>
+  <string>/opt/garmin-sync/log/sync.log</string>
+  <key>StandardErrorPath</key>
+  <string>/opt/garmin-sync/log/sync.log</string>
+</dict>
+</plist>

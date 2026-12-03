@@ -823,6 +823,147 @@ EOF
   - `pg_hba.conf` has no `trust` line
   - the server listens on loopback only
 
+## 13. Sync service (admin)
+
+Why: [ADR 0010](adr/0010-sync-service-user-holds-garmin-credentials.md).
+In short, the daily sync runs as the hidden service user `_garminsync`,
+started by a LaunchDaemon. It is the only user that holds the Garmin
+token, the `garmin_sync` password and the Telegram token. It runs code
+from its own clone, which it resets to `origin/master` before every run,
+so the agent's code reaches it only through a merged PR.
+
+Layout, all owned by `_garminsync`, and the agent can't enter any of it:
+
+| Path | What |
+|---|---|
+| `/opt/garmin-sync/` (`700`) | its home folder |
+| `repo/` | its own clone, over HTTPS, no credentials |
+| `.venv/` | its Python environment |
+| `.env` (`600`) | `DATABASE_URL`, `GARMIN_TOKENS`, `TELEGRAM_*` |
+| `.dozo-garmin/garmin_tokens.json` (`600`) | the Garmin session |
+| `log/sync.log` | output of each run |
+
+As with §12, run everything as the admin from **your own clone**, after
+`git pull`. `uv` comes from Homebrew, so the service user can run it:
+
+```bash
+cd ~/Projects/dozo-garmin && git pull
+brew install uv
+```
+
+`sudo -u` keeps your current folder, which `_garminsync` can't read; the
+blocks below `cd /` first so it doesn't complain.
+
+### 13.1 Service user
+
+As in §12.2, with an ID that is free as both a user and a group ID — both
+`dscl` lines must print nothing:
+
+```bash
+dscl . -list /Users UniqueID | awk '$2==452'
+dscl . -list /Groups PrimaryGroupID | awk '$2==452'
+
+sudo dscl . -create /Groups/_garminsync
+sudo dscl . -create /Groups/_garminsync PrimaryGroupID 452
+sudo dscl . -create /Groups/_garminsync Password '*'
+sudo dscl . -create /Users/_garminsync
+sudo dscl . -create /Users/_garminsync UniqueID 452
+sudo dscl . -create /Users/_garminsync PrimaryGroupID 452
+sudo dscl . -create /Users/_garminsync UserShell /usr/bin/false
+sudo dscl . -create /Users/_garminsync NFSHomeDirectory /opt/garmin-sync
+sudo dscl . -create /Users/_garminsync RealName "dozo-garmin sync"
+sudo dscl . -create /Users/_garminsync Password '*'
+sudo dscl . -create /Users/_garminsync IsHidden 1
+id _garminsync      # uid=452(_garminsync) gid=452(_garminsync)
+
+sudo install -d -o _garminsync -g _garminsync -m 700 /opt/garmin-sync /opt/garmin-sync/log
+```
+
+Unlike `_garminpg`, its home is a real folder: the Garmin token and `uv`'s
+Python live there.
+
+### 13.2 Clone and Python
+
+```bash
+cd /
+sudo -u _garminsync -H git clone --quiet \
+  https://github.com/dmitrijs-ozolins/dozo-garmin.git /opt/garmin-sync/repo
+sudo -u _garminsync -H uv venv --quiet --python 3.12 /opt/garmin-sync/.venv
+sudo -u _garminsync -H uv pip install --quiet --python /opt/garmin-sync/.venv \
+  -r /opt/garmin-sync/repo/requirements.txt
+sudo -u _garminsync -H /opt/garmin-sync/.venv/bin/python -c 'import pydantic, garminconnect, psycopg'
+```
+
+### 13.3 Secrets
+
+Set a new `garmin_sync` password as in §12.6 (`\password garmin_sync`).
+Then write the `.env`. `cat` reads what you paste, so none of it lands in
+shell history; finish with Enter, then Ctrl-D:
+
+```bash
+cd /
+sudo -u _garminsync -H sh -c 'umask 077; cat > /opt/garmin-sync/.env'
+```
+
+Paste, with the real values:
+
+```bash
+DATABASE_URL=postgresql://garmin_sync:<hex>@localhost:5432/garmin
+GARMIN_TOKENS=/opt/garmin-sync/.dozo-garmin/garmin_tokens.json
+TELEGRAM_BOT_TOKEN=<token>
+TELEGRAM_CHAT_ID=<chat id>
+```
+
+`GARMIN_TOKENS` is a path, not the token itself: the Garmin library then
+writes refreshed tokens back to that file after each run (mode `600`,
+atomic replace).
+
+### 13.4 Garmin login
+
+A fresh login for this user (ADR 0004): your Garmin email, password and
+MFA code are typed only here, in your terminal. Ignore the script's hint
+about `gh secret set`:
+
+```bash
+cd /
+sudo -u _garminsync -H sh -c \
+  'cd /opt/garmin-sync/repo && ../.venv/bin/python scripts/bootstrap_auth.py'
+```
+
+Do the same after Garmin revokes the session (roughly yearly, or when a
+run fails asking for MFA).
+
+### 13.5 First run, then schedule
+
+Run it once by hand, as launchd would. It should print `master at …`,
+then `Synced N activities + wellness for …`:
+
+```bash
+cd /
+sudo -u _garminsync -H env PATH=/opt/homebrew/bin:/usr/bin:/bin \
+  /bin/zsh /opt/garmin-sync/repo/scripts/sync_service.sh
+```
+
+Then install [`launchd/dozo-garmin.sync.plist`](../launchd/dozo-garmin.sync.plist)
+— daily at 06:30, syncing yesterday (UTC):
+
+```bash
+sudo install -o root -g wheel -m 644 launchd/dozo-garmin.sync.plist /Library/LaunchDaemons/
+sudo launchctl bootstrap system /Library/LaunchDaemons/dozo-garmin.sync.plist
+```
+
+To run it now, and to read its log:
+
+```bash
+sudo launchctl kickstart system/dozo-garmin.sync
+sudo tail -n 30 /opt/garmin-sync/log/sync.log
+```
+
+After changing the plist: `bootout`, `install`, `bootstrap`, as in §12.5.
+A failed run shows in the log and as a non-zero `last exit code` in
+`sudo launchctl print system/dozo-garmin.sync`; Telegram alerts on failure
+come later (AUTOMATION_PLAN step 3).
+
 ## Troubleshooting
 
 | Symptom | Fix |
