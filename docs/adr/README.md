@@ -16,7 +16,7 @@ place with status `Superseded by ADR NNNN`.
 | [0007](0007-github-issues-as-task-tracker.md) | GitHub Issues + Projects as the task tracker | Accepted |
 | [0008](0008-dependabot-version-updates.md) | Dependabot version updates | Accepted |
 | [0009](0009-local-postgres-on-mac-mini.md) | Local Postgres on the Mac mini under a dedicated service user | Accepted |
-| [0010](0010-sync-service-user-holds-garmin-credentials.md) | A service user, not the agent, holds the Garmin and Telegram credentials | Proposed |
+| [0010](0010-sync-service-user-holds-garmin-credentials.md) | A service user, not the agent, holds the Garmin and Telegram credentials | Accepted |
 
 0002–0006 were recorded retroactively from [PLAN.md](../PLAN.md) and the
 module docstrings; their dates are when the decision was made.

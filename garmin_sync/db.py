@@ -9,7 +9,7 @@ daily wellness, plus small bookkeeping tables for the anomaly signals and
 sync run history.
 
 The schema lives in garmin_sync/schema.sql and is applied by the admin as the
-schema owner. This module never runs DDL: the sync connects as garmin_app,
+schema owner. This module never runs DDL: the sync connects as garmin_sync,
 which may only SELECT, INSERT and UPDATE (docs/adr/0009).
 
 Every table also keeps a `raw` JSONB column with the untouched API

@@ -2,7 +2,7 @@
 
 High-level components and data flow. The diagrams show the **target**
 layout from [ADR 0010](adr/0010-sync-service-user-holds-garmin-credentials.md)
-(status: Proposed); parts that don't exist yet are marked «planned».
+(status: Accepted); parts that don't exist yet are marked «planned».
 See [What exists today](#what-exists-today) for the current state.
 
 The diagrams are Mermaid, which GitHub renders inline.
@@ -28,10 +28,10 @@ flowchart LR
       daily["daily_sync.py<br/>activities, wellness, signals"]
       cal["sync_calendar.py «planned»<br/>weeks/*.yaml → calendar"]
       notify["notify.py"]
-      secrets[/"garmin_tokens.json<br/>.env: garmin_app, TELEGRAM_*"/]
+      secrets[/"garmin_tokens.json<br/>.env: garmin_sync, TELEGRAM_*"/]
     end
     subgraph pgu["_garminpg"]
-      pg[("Postgres 19<br/>garmin_owner, garmin_app,<br/>garmin_agent «planned»")]
+      pg[("Postgres 19<br/>db_owner, garmin_sync,<br/>dozo_agent «planned»")]
     end
     share[/"/opt/dozo-agent-share<br/>read-only for agent"/]
   end
@@ -46,12 +46,12 @@ flowchart LR
   syncd --> cal
   daily -->|"token resume (ADR 0004)"| garmin
   cal -->|schedule / update workouts| garmin
-  daily -->|write as garmin_app| pg
+  daily -->|write as garmin_sync| pg
   cal -->|workout ID mapping| pg
   daily --> notify
   notify -->|alerts, failures| tg
 
-  claude -->|"garmin_agent: SELECT all,<br/>write planned_workouts, injury_log"| pg
+  claude -->|"dozo_agent: SELECT all,<br/>write planned_workouts, injury_log"| pg
   plancli --> pg
   claude -.->|read| share
   admin -->|"sudo -u _garminsync<br/>bootstrap_auth.py"| secrets
@@ -107,4 +107,4 @@ sequenceDiagram
 - Postgres runs as `_garminpg` on the mini, as drawn.
 - Not built yet: the `_garminsync` user and LaunchDaemon,
   `sync_calendar.py`, `training_plan/weeks/*.yaml` and the
-  `garmin_agent` role.
+  `dozo_agent` role.

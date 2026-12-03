@@ -1,6 +1,6 @@
 # ADR 0010: A service user, not the agent, holds the Garmin and Telegram credentials
 
-- **Status:** Proposed
+- **Status:** Accepted (2026-12-03)
 - **Date:** 2026-12-02
 - **Deciders:** Dmitrijs Ozolins
 
@@ -19,7 +19,7 @@ The same user also holds, or is about to hold
   It is the whole Garmin account: all health history, and changes to
   workouts, the calendar and activities.
   ([ADR 0004](0004-token-only-garmin-session-in-automation.md));
-- the **`garmin_app` password**, with SELECT, INSERT and UPDATE on every
+- the **`garmin_sync` password**, with SELECT, INSERT and UPDATE on every
   table ([ADR 0009](0009-local-postgres-on-mac-mini.md));
 - the **Telegram bot token** ([ADR 0006](0006-telegram-notifications.md)).
 
@@ -61,7 +61,7 @@ secrets. The question is which macOS user, and what the agent keeps.
 - **What lives there**, all owned by `_garminsync`:
   - `repo/`: its own clone of this public repo over HTTPS (no
     credentials), and its own `.venv`;
-  - `.env` (`600`): `DATABASE_URL` as `garmin_app`, `TELEGRAM_*`;
+  - `.env` (`600`): `DATABASE_URL` as `garmin_sync`, `TELEGRAM_*`;
   - `.dozo-garmin/garmin_tokens.json` (`600`), written by
     `scripts/bootstrap_auth.py` that the admin runs as
     `sudo -u _garminsync -H …`. The Garmin password and MFA are typed
@@ -73,13 +73,17 @@ secrets. The question is which macOS user, and what the agent keeps.
 - **What code it runs.** Each run first resets `repo/` to `origin/master`
   (and reinstalls `requirements.txt` when it changed). So code reaches
   the service only through a merged PR, which a human approves.
-  - **Prerequisite:** `master` must actually be protected. Today the
-    repo's ruleset targets no branches, so `dozo-agent01` (Write) could
-    push to `master` directly and have its code run with the token.
-    Target the ruleset at the default branch before the service
-    follows `master`.
-- **The agent's database access.** A new role `garmin_agent` in the
-  agent's `.env`, replacing `garmin_app`:
+  - **Prerequisite:** `master` must actually be protected, or
+    `dozo-agent01` (Write) could push to it directly and have its code
+    run with the token. Done on 2026-12-02: the ruleset targets the
+    default branch, requires a PR with an approval after the last push,
+    and only the admin role may bypass it, and only through a PR.
+- **Role names.** Each Postgres login role is named after the macOS user
+  that uses it: `garmin_sync` for `_garminsync`, `dozo_agent` for
+  `dozo.agent01`; the NOLOGIN owner is `db_owner` (renamed from
+  `garmin_app` and `garmin_owner`).
+- **The agent's database access.** A new role `dozo_agent` in the
+  agent's `.env`, replacing `garmin_sync`:
   - SELECT on all tables, for analysis;
   - INSERT and UPDATE only on `planned_workouts` and `injury_log`
     (`scripts/plan_cli.py`);
@@ -89,7 +93,7 @@ secrets. The question is which macOS user, and what the agent keeps.
   proposes changes as a PR (the week YAML in AUTOMATION_PLAN step 1); after
   merge, the service's calendar sync pushes them. Until that exists,
   the admin runs `push_week_runs.py` as `_garminsync`, `--dry-run` first.
-- **Clean-up.** The Garmin token, `garmin_app` password and Telegram token
+- **Clean-up.** The Garmin token, `garmin_sync` password and Telegram token
   are removed from `dozo.agent01` (and the `GARMIN_TOKENS` /
   `GH_SECRETS_PAT` GitHub secrets once the Actions sync is retired, step
   4). `scripts/audit_mac_mini.sh` checks that they stay gone.
@@ -101,7 +105,7 @@ secrets. The question is which macOS user, and what the agent keeps.
     analysis); edits planned workouts and injury notes; can't reach
     Garmin, Telegram or synced rows. To get code run with the token, it
     has to get a PR merged.
-  - *Sync service (`_garminsync`):* Garmin, Telegram, `garmin_app`. Not
+  - *Sync service (`_garminsync`):* Garmin, Telegram, `garmin_sync`. Not
     the admin, not the agent's GitHub identity.
 - The review gate is only as good as the review: a PR merged from the
   phone without reading it still ships the agent's code to the service.

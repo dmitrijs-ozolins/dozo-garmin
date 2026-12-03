@@ -1,11 +1,11 @@
 -- Schema for the Garmin sync database (see garmin_sync/db.py).
 --
 -- Applied by the admin as the schema owner, never by the sync itself: the
--- sync's role (garmin_app) can't create tables (docs/adr/0009). On the Mac
+-- sync's role (garmin_sync) can't create tables (docs/adr/0009). On the Mac
 -- mini (docs/MAC_MINI_SETUP.md §12):
 --
 --   sudo -u _garminpg "$PG/psql" -h /opt/garmin-pg/run -d garmin \
---     -v ON_ERROR_STOP=1 -c "SET ROLE garmin_owner" -f - < garmin_sync/schema.sql
+--     -v ON_ERROR_STOP=1 -c "SET ROLE db_owner" -f - < garmin_sync/schema.sql
 --
 -- (stdin, because _garminpg can't read the admin's home folder).
 --
