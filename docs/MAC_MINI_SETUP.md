@@ -792,7 +792,7 @@ cd ~/Projects/dozo-garmin
 .venv/bin/python - <<'EOF'
 import os, psycopg
 from dotenv import load_dotenv
-load_dotenv()
+load_dotenv(".env")    # explicit path: find_dotenv() fails on a script from stdin
 with psycopg.connect(os.environ["DATABASE_URL"]) as conn:
     for sql in ("INSERT INTO sync_log (kind) VALUES ('x')",
                 "UPDATE wellness_daily SET raw = NULL",
