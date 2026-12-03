@@ -148,7 +148,7 @@ cp .env.example .env && chmod 600 .env
 
 Only the database and Telegram scripts need it; pushing workouts to
 Garmin doesn't. Claude can't read it (deny rule in step 7.3).
-`DATABASE_URL` points at the Postgres on this mini, with the `garmin_app`
+`DATABASE_URL` points at the Postgres on this mini, with the `garmin_agent`
 password from §12.6 (format in §12.7).
 
 ## 6. Garmin login (agent)
@@ -604,8 +604,11 @@ sudo -u dozo.agent01 rm /opt/dozo-agent-share/some-data.yml  # Permission denied
 Why it's set up this way:
 [ADR 0009](adr/0009-local-postgres-on-mac-mini.md). In short, the server is
 a LaunchDaemon running as the hidden service user `_garminpg`, never as the
-admin or the agent. The agent connects as `garmin_app`, which can only
-SELECT, INSERT and UPDATE. Nothing listens on the network.
+admin or the agent. The sync connects as `garmin_app`, which can only
+SELECT, INSERT and UPDATE. The agent connects as `garmin_agent`, which can
+read everything but write only planned workouts and injury notes
+([ADR 0010](adr/0010-sync-service-user-holds-garmin-credentials.md)).
+Nothing listens on the network.
 
 Run everything as the admin, from **the admin's own clone** of the repo.
 Never use the agent's `~dozo.agent01/Projects/…`: these files get installed
@@ -724,33 +727,50 @@ Rerun the second command whenever `schema.sql` gains a table. The sync
 never creates tables itself. If a table is missing, it fails with
 `relation "…" does not exist`.
 
-Set the `garmin_app` password. Use hex, so it needs no escaping in a URL.
+Then create the agent's role,
+[`postgres/agent_role.sql`](../postgres/agent_role.sql). It can be rerun;
+new tables are readable by the agent automatically, but writable only if
+the file grants it:
+
+```bash
+PG=/opt/homebrew/opt/postgresql@19/bin
+sudo -u _garminpg "$PG/psql" -h /opt/garmin-pg/run -d garmin \
+  -v ON_ERROR_STOP=1 -f - < postgres/agent_role.sql
+```
+
+Set the `garmin_agent` and `garmin_app` passwords, a different one each.
+Use hex, so they need no escaping in a URL.
 Use `\password` so it stays out of shell history and `ps`. `PSQL_HISTORY`
 stops psql, running as `_garminpg` but with your `HOME`, from trying to
-write `~/.psql_history` (it can't, and would say so on `\q`). Generate the
-password in your terminal and paste it into the agent's `.env` (§12.7)
-directly — never into a file in this repo:
+write `~/.psql_history` (it can't, and would say so on `\q`). Generate
+each password in your terminal and paste it straight where it goes —
+never into a file in this repo:
+
+- `garmin_agent` → the agent's `.env` (§12.7);
+- `garmin_app` → the sync service's `.env` (ADR 0010). Until that service
+  exists, nothing on the mini uses `garmin_app`; set it when you set up
+  the service.
 
 ```bash
 PG=/opt/homebrew/opt/postgresql@19/bin
 openssl rand -hex 24
 sudo -u _garminpg env PSQL_HISTORY=/dev/null "$PG/psql" -h /opt/garmin-pg/run -d postgres
-#   \password garmin_app
+#   \password garmin_agent
 #   \q
 ```
 
 ### 12.7 Agent connection (agent)
 
 As `dozo.agent01`, in `~/Projects/dozo-garmin/.env` (step 5), with the
-`garmin_app` password:
+`garmin_agent` password:
 
 ```bash
-DATABASE_URL=postgresql://garmin_app:<hex>@localhost:5432/garmin
+DATABASE_URL=postgresql://garmin_agent:<hex>@localhost:5432/garmin
 ```
 
-Check that it connects, and that it **can't** delete, truncate or create
-tables. Each statement runs inside a transaction that is rolled back.
-Every line should say `denied`:
+Check that it connects, and that it **can't** write synced data, delete,
+truncate or create tables. Each statement runs inside a transaction that
+is rolled back. Every line should say `denied`:
 
 ```bash
 cd ~/Projects/dozo-garmin
@@ -760,8 +780,12 @@ import os, psycopg
 from dotenv import load_dotenv
 load_dotenv()
 with psycopg.connect(os.environ["DATABASE_URL"]) as conn:
-    for sql in ("DELETE FROM sync_log", "TRUNCATE sync_log", "DROP TABLE sync_log",
-                "CREATE TABLE t (x int)", "COPY sync_log TO PROGRAM 'id'"):
+    for sql in ("INSERT INTO sync_log (kind) VALUES ('x')",
+                "UPDATE wellness_daily SET raw = NULL",
+                "UPDATE activities SET raw = NULL",
+                "DELETE FROM planned_workouts", "TRUNCATE sync_log",
+                "DROP TABLE sync_log", "CREATE TABLE t (x int)",
+                "COPY sync_log TO PROGRAM 'id'"):
         try:
             conn.execute(sql)
             print("ALLOWED (bad):", sql)
@@ -799,7 +823,7 @@ EOF
 | `brew install` → permission denied | Homebrew belongs to the admin account — install as admin, or per user (gh: step 2) |
 | Server log: `postmaster became multithreaded during startup` | The plist lacks `LC_ALL` — reinstall the current `launchd/dozo-garmin.postgres.plist` and reload it (§12.5) |
 | Sync: `connection refused` on localhost:5432 | Server not running: `sudo launchctl print system/dozo-garmin.postgres`, then `/opt/garmin-pg/log/` (§12.5) |
-| Sync: `password authentication failed for user "garmin_app"` | `.env` password doesn't match — reset it with `\password garmin_app` (§12.6) |
+| `password authentication failed for user "garmin_agent"` (or `garmin_app`) | `.env` password doesn't match — reset it with `\password garmin_agent` (§12.6) |
 | Sync: `relation "…" does not exist` / `permission denied for table` | Schema not applied, or a new table — rerun the `schema.sql` command in §12.6 |
 | `ExecutableStep() takes no arguments` | `pydantic` missing — reinstall `requirements.txt` (step 4) |
 | `gh` not found from Claude | Claude's shell doesn't read `~/.zprofile`; use `~/.local/bin/gh` |

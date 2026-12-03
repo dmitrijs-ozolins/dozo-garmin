@@ -10,9 +10,12 @@
 --
 --   garmin_owner   owns the database and the tables. NOLOGIN: schema changes
 --                  run as the superuser with SET ROLE garmin_owner.
---   garmin_app     the sync and plan_cli.py (dozo.agent01's .env). SELECT,
+--   garmin_app     the sync (_garminsync's .env, docs/adr/0010). SELECT,
 --                  INSERT, UPDATE only: no DELETE, TRUNCATE or DDL, so a
---                  confused agent can overwrite rows but not wipe tables.
+--                  buggy sync can overwrite rows but not wipe tables.
+--
+-- The agent's own role, garmin_agent, is in agent_role.sql: it grants on
+-- specific tables, so it runs after garmin_sync/schema.sql.
 
 CREATE ROLE garmin_owner NOLOGIN;
 CREATE ROLE garmin_app LOGIN;

@@ -1,6 +1,6 @@
 # ADR 0010: A service user, not the agent, holds the Garmin and Telegram credentials
 
-- **Status:** Proposed
+- **Status:** Accepted (2026-12-03)
 - **Date:** 2026-12-02
 - **Deciders:** Dmitrijs Ozolins
 
@@ -73,11 +73,11 @@ secrets. The question is which macOS user, and what the agent keeps.
 - **What code it runs.** Each run first resets `repo/` to `origin/master`
   (and reinstalls `requirements.txt` when it changed). So code reaches
   the service only through a merged PR, which a human approves.
-  - **Prerequisite:** `master` must actually be protected. Today the
-    repo's ruleset targets no branches, so `dozo-agent01` (Write) could
-    push to `master` directly and have its code run with the token.
-    Target the ruleset at the default branch before the service
-    follows `master`.
+  - **Prerequisite:** `master` must actually be protected, or
+    `dozo-agent01` (Write) could push to it directly and have its code
+    run with the token. Done on 2026-12-02: the ruleset targets the
+    default branch, requires a PR with an approval after the last push,
+    and only the admin role may bypass it, and only through a PR.
 - **The agent's database access.** A new role `garmin_agent` in the
   agent's `.env`, replacing `garmin_app`:
   - SELECT on all tables, for analysis;

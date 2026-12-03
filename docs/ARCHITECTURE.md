@@ -2,7 +2,7 @@
 
 High-level components and data flow. The diagrams show the **target**
 layout from [ADR 0010](adr/0010-sync-service-user-holds-garmin-credentials.md)
-(status: Proposed); parts that don't exist yet are marked «planned».
+(status: Accepted); parts that don't exist yet are marked «planned».
 See [What exists today](#what-exists-today) for the current state.
 
 The diagrams are Mermaid, which GitHub renders inline.
