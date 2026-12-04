@@ -70,6 +70,15 @@ analyses runs must follow
 (treadmill formats in km/h and time steps, no treadmill pace comparison,
 bike watts by feel, progress-log procedure).
 
+To change a day's workout on the Garmin calendar (yesterday to 7 days
+ahead), write a spec matching
+[schemas/workout.schema.json](../schemas/workout.schema.json), check it
+with `scripts/plan_cli.py validate-workout`, store it with `set-workout`
+(or `cancel-workout`), and report the status from `list-workouts` a few
+minutes later — the sync service pushes it, not you
+([ADR 0011](../docs/adr/0011-workout-adjustments-as-data-code-as-prs.md)).
+Changes further out belong to the phase plan, via a PR.
+
 ## Verifying changes
 
 - Python 3.12 in `.venv`; `pip install -r requirements.txt`.

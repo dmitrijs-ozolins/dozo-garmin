@@ -1,0 +1,3 @@
+# Test-only tools; the service doesn't install these.
+-r requirements.txt
+pytest>=8

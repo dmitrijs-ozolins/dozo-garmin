@@ -14,3 +14,7 @@ python-dotenv>=1.0
 # Telegram bot notifications when scripts/daily_sync.py finds a new signal
 # (missed workout, low sleep, RHR spike, injury flag) — see garmin_sync/notify.py.
 requests>=2.31
+
+# Checks planned-workout specs against schemas/workout.schema.json before the
+# sync service pushes them to Garmin (docs/adr/0011, 0012).
+jsonschema>=4.18

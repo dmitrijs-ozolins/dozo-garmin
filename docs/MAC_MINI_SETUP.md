@@ -715,7 +715,8 @@ sudo -u _garminpg "$PG/psql" -h /opt/garmin-pg/run -d garmin \
   -v ON_ERROR_STOP=1 -c "SET ROLE db_owner" -f - < garmin_sync/schema.sql
 ```
 
-Rerun the second command whenever `schema.sql` gains a table. The sync
+Rerun the second command whenever `schema.sql` gains a table or column,
+then rerun `agent_role.sql` (below): its grants name columns. The sync
 never creates tables itself. If a table is missing, it fails with
 `relation "…" does not exist`.
 
@@ -788,6 +789,8 @@ with psycopg.connect(os.environ["DATABASE_URL"]) as conn:
                 "UPDATE wellness_daily SET raw = NULL",
                 "UPDATE activities SET raw = NULL",
                 "DELETE FROM planned_workouts", "TRUNCATE sync_log",
+                "UPDATE planned_workouts SET status = 'synced'",
+                "UPDATE planned_workouts SET garmin_workout_id = 1",
                 "DROP TABLE sync_log", "CREATE TABLE t (x int)",
                 "COPY sync_log TO PROGRAM 'id'"):
         try:
@@ -831,7 +834,9 @@ Layout, all owned by `_garminsync`, and the agent can't enter any of it:
 | `.venv/` | its Python environment |
 | `.env` (`600`) | `DATABASE_URL`, `GARMIN_TOKENS`, `TELEGRAM_*` |
 | `.dozo-garmin/garmin_tokens.json` (`600`) | the Garmin session |
-| `log/sync.log` | output of each run |
+| `log/sync.log` | output of each daily run |
+| `log/calendar.log` | output of the calendar sync, when it does something |
+| `state/` | marks a calendar sync that is failing, so it alerts once |
 
 As with §12, run everything as the admin from **your own clone**, after
 `git pull`. `uv` comes from Homebrew, so the service user can run it:
@@ -969,9 +974,11 @@ sudo install -o root -g wheel -m 644 \
 The log folder is closed to the agent; it sees run results in the
 `sync_log` table. If it needs a detail, paste it a redacted excerpt.
 
-### 13.6 Calendar push (until the scheduled calendar sync exists)
+### 13.6 Pushing a whole week by hand
 
-Only from merged `master`, and always `--dry-run` first:
+Day-to-day changes go through the calendar sync (§13.9). A whole phase
+week from `push_week_runs.py` still goes by hand: only from merged
+`master`, and always `--dry-run` first:
 
 ```bash
 cd /
@@ -1009,6 +1016,74 @@ After §13.5 and a day of scheduled runs, as the admin:
 - The audit can't check GitHub: now and then confirm that the `master`
   ruleset still requires a PR.
 - After any change, rerun the audit (§11.1).
+
+### 13.9 Calendar sync
+
+Why: [ADR 0011](adr/0011-workout-adjustments-as-data-code-as-prs.md). In
+short, the agent stores a day's workout in `planned_workouts`
+(`plan_cli.py set-workout`), and every 5 minutes the service validates
+pending rows and puts them on the Garmin calendar. Each outcome is
+announced on Telegram. The agent can't mark a row as synced or point it
+at a Garmin workout: the column grants and a trigger keep those to
+`garmin_sync`.
+
+1. Apply the new columns and trigger, then the agent's new column
+   grants (as in §12.6):
+
+   ```bash
+   cd ~/Projects/dozo-garmin && git pull
+   PG=/opt/homebrew/opt/postgresql@19/bin
+   sudo -u _garminpg "$PG/psql" -h /opt/garmin-pg/run -d garmin \
+     -v ON_ERROR_STOP=1 -c "SET ROLE db_owner" -f - < garmin_sync/schema.sql
+   sudo -u _garminpg "$PG/psql" -h /opt/garmin-pg/run -d garmin \
+     -v ON_ERROR_STOP=1 -f - < postgres/agent_role.sql
+   ```
+
+2. Install [`launchd/dozo-garmin.calendar.plist`](../launchd/dozo-garmin.calendar.plist)
+   and the updated log rotation (it adds `calendar.log`). The job runs
+   at once: it updates the clone, installs the new requirements
+   (`jsonschema`) and finds nothing pending:
+
+   ```bash
+   cd ~/Projects/dozo-garmin
+   sudo install -o root -g wheel -m 644 launchd/dozo-garmin.calendar.plist /Library/LaunchDaemons/
+   sudo launchctl bootstrap system /Library/LaunchDaemons/dozo-garmin.calendar.plist
+   sudo install -o root -g wheel -m 644 \
+     launchd/dozo-garmin-sync.newsyslog.conf /etc/newsyslog.d/dozo-garmin-sync.conf
+   sudo launchctl print system/dozo-garmin.calendar | grep 'last exit code'   # 0
+   ```
+
+3. Preview, as the service. A dry run makes no Garmin calls and no
+   writes; the agent can run it too, from its own clone:
+
+   ```bash
+   cd /
+   sudo -u _garminsync -H sh -c 'cd /opt/garmin-sync/repo && set -a && . ../.env && \
+     ../.venv/bin/python scripts/sync_calendar.py --dry-run'      # Nothing pending.
+   ```
+
+4. Test it end to end with a workout you're fine to see on the watch,
+   as the agent (its clone and `.env`):
+
+   ```bash
+   cd ~/Projects/dozo-garmin && git pull
+   uv pip install --python .venv -r requirements.txt     # adds jsonschema
+   cat > /tmp/easy.json <<'JSON'
+   {"sport": "running", "name": "Test: easy 30'",
+    "steps": [{"type": "interval", "time_s": 1800, "hr": [120, 140]}]}
+   JSON
+   .venv/bin/python scripts/plan_cli.py set-workout "$(date -v+1d +%F)" /tmp/easy.json
+   # within 5 minutes: a Telegram message and the workout on tomorrow's calendar
+   .venv/bin/python scripts/plan_cli.py list-workouts --from-date "$(date +%F)"   # status synced
+   .venv/bin/python scripts/plan_cli.py cancel-workout <id>                      # and it's gone again
+   ```
+
+Each run is quiet unless something is pending; `calendar.log` holds what
+happened. A failing run (Garmin session gone, database down) alerts once,
+stays quiet while it keeps failing, and alerts again when it works. A
+failure on a single workout is retried by the next two runs, then the row
+becomes `error` and the announcement says why; changing the row retries
+it.
 
 ## Troubleshooting
 

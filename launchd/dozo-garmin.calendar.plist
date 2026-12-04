@@ -1,0 +1,57 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<!--
+  dozo-garmin calendar sync (docs/adr/0011, docs/MAC_MINI_SETUP.md §13.9).
+
+  Every 5 minutes, as _garminsync: pushes pending planned workouts to the
+  Garmin calendar. Same user, clone and .env as dozo-garmin.sync; logs in
+  to Garmin only when something is pending. launchd never starts a job
+  while its previous run is still going.
+
+  Install (admin, from the admin's own checkout):
+    sudo install -o root -g wheel -m 644 launchd/dozo-garmin.calendar.plist /Library/LaunchDaemons/
+    sudo launchctl bootstrap system /Library/LaunchDaemons/dozo-garmin.calendar.plist
+-->
+<plist version="1.0">
+<dict>
+  <key>Label</key>
+  <string>dozo-garmin.calendar</string>
+
+  <key>UserName</key>
+  <string>_garminsync</string>
+  <key>GroupName</key>
+  <string>_garminsync</string>
+
+  <key>ProgramArguments</key>
+  <array>
+    <string>/bin/zsh</string>
+    <string>/opt/garmin-sync/repo/scripts/sync_service.sh</string>
+    <string>--calendar</string>
+  </array>
+  <!-- As in dozo-garmin.sync.plist: launchd sets neither HOME nor a useful
+       PATH. -->
+  <key>EnvironmentVariables</key>
+  <dict>
+    <key>HOME</key>
+    <string>/opt/garmin-sync</string>
+    <key>PATH</key>
+    <string>/opt/homebrew/bin:/usr/bin:/bin:/usr/sbin:/sbin</string>
+    <key>LC_ALL</key>
+    <string>en_US.UTF-8</string>
+  </dict>
+  <key>WorkingDirectory</key>
+  <string>/opt/garmin-sync</string>
+  <key>Umask</key>
+  <integer>63</integer> <!-- 077 -->
+
+  <key>StartInterval</key>
+  <integer>300</integer>
+  <key>RunAtLoad</key>
+  <true/>
+
+  <key>StandardOutPath</key>
+  <string>/opt/garmin-sync/log/calendar.log</string>
+  <key>StandardErrorPath</key>
+  <string>/opt/garmin-sync/log/calendar.log</string>
+</dict>
+</plist>

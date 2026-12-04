@@ -103,3 +103,61 @@ CREATE TABLE IF NOT EXISTS sync_log (
     status TEXT,
     detail TEXT
 );
+
+-- Direct workout adjustments (docs/adr/0011). The agent writes a day's
+-- workout as JSON (spec, schemas/workout.schema.json) or cancels it; the
+-- sync service (scripts/sync_calendar.py) validates each pending row,
+-- pushes it to Garmin and records the outcome.
+--
+-- Who writes what is enforced here, not by convention:
+--   * the agent (dozo_agent) has column grants on day, workout_type,
+--     description, spec and cancelled only (postgres/agent_role.sql);
+--   * the trigger below bumps `revision` and sets status 'pending' when
+--     any of those change, so the agent can't fake a sync;
+--   * only garmin_sync writes status, the Garmin IDs and the timestamps.
+-- Rows without a spec are notes only (status NULL); the service ignores
+-- them unless it put a workout on Garmin for them earlier.
+ALTER TABLE planned_workouts
+    ADD COLUMN IF NOT EXISTS spec JSONB,
+    ADD COLUMN IF NOT EXISTS cancelled BOOLEAN NOT NULL DEFAULT false,
+    ADD COLUMN IF NOT EXISTS revision INTEGER NOT NULL DEFAULT 0,
+    ADD COLUMN IF NOT EXISTS status TEXT
+        CHECK (status IN ('pending', 'synced', 'rejected', 'error', 'cancelled')),
+    ADD COLUMN IF NOT EXISTS status_detail TEXT,
+    ADD COLUMN IF NOT EXISTS attempts INTEGER NOT NULL DEFAULT 0,
+    ADD COLUMN IF NOT EXISTS synced_revision INTEGER,
+    ADD COLUMN IF NOT EXISTS garmin_workout_id BIGINT,
+    ADD COLUMN IF NOT EXISTS garmin_schedule_id BIGINT,
+    ADD COLUMN IF NOT EXISTS garmin_day DATE,
+    ADD COLUMN IF NOT EXISTS garmin_sport TEXT,
+    ADD COLUMN IF NOT EXISTS updated_at TIMESTAMPTZ,
+    ADD COLUMN IF NOT EXISTS synced_at TIMESTAMPTZ;
+
+CREATE OR REPLACE FUNCTION planned_workouts_track_changes() RETURNS trigger
+LANGUAGE plpgsql AS $$
+BEGIN
+    IF TG_OP = 'UPDATE' THEN
+        IF (NEW.day, NEW.workout_type, NEW.description, NEW.spec, NEW.cancelled)
+           IS NOT DISTINCT FROM
+           (OLD.day, OLD.workout_type, OLD.description, OLD.spec, OLD.cancelled) THEN
+            RETURN NEW;  -- the service recording an outcome
+        END IF;
+        NEW.revision := OLD.revision + 1;
+    ELSE
+        NEW.revision := 1;
+    END IF;
+    NEW.updated_at := now();
+    NEW.attempts := 0;
+    NEW.status_detail := NULL;
+    NEW.status := CASE
+        WHEN NEW.spec IS NULL AND NEW.garmin_workout_id IS NULL
+             AND NOT (TG_OP = 'UPDATE' AND OLD.status IS NOT NULL) THEN NULL
+        ELSE 'pending'
+    END;
+    RETURN NEW;
+END
+$$;
+
+CREATE OR REPLACE TRIGGER planned_workouts_track_changes
+    BEFORE INSERT OR UPDATE ON planned_workouts
+    FOR EACH ROW EXECUTE FUNCTION planned_workouts_track_changes();
