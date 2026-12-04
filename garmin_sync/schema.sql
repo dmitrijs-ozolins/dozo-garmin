@@ -122,7 +122,7 @@ ALTER TABLE planned_workouts
     ADD COLUMN IF NOT EXISTS cancelled BOOLEAN NOT NULL DEFAULT false,
     ADD COLUMN IF NOT EXISTS revision INTEGER NOT NULL DEFAULT 0,
     ADD COLUMN IF NOT EXISTS status TEXT
-        CHECK (status IN ('pending', 'synced', 'rejected', 'error', 'cancelled')),
+        CHECK (status IN ('pending', 'synced', 'rejected', 'error', 'cancelled', 'imported')),
     ADD COLUMN IF NOT EXISTS status_detail TEXT,
     ADD COLUMN IF NOT EXISTS attempts INTEGER NOT NULL DEFAULT 0,
     ADD COLUMN IF NOT EXISTS synced_revision INTEGER,
@@ -131,11 +131,39 @@ ALTER TABLE planned_workouts
     ADD COLUMN IF NOT EXISTS garmin_day DATE,
     ADD COLUMN IF NOT EXISTS garmin_sport TEXT,
     ADD COLUMN IF NOT EXISTS updated_at TIMESTAMPTZ,
-    ADD COLUMN IF NOT EXISTS synced_at TIMESTAMPTZ;
+    ADD COLUMN IF NOT EXISTS synced_at TIMESTAMPTZ,
+    -- Imported history (issue #53, scripts/backfill.py): the Garmin
+    -- calendar item it came from, and Garmin's raw JSON.
+    ADD COLUMN IF NOT EXISTS garmin_import_key TEXT,
+    ADD COLUMN IF NOT EXISTS imported_raw JSONB;
 
+-- Installs from before 'imported' existed: widen the status check.
+ALTER TABLE planned_workouts DROP CONSTRAINT IF EXISTS planned_workouts_status_check;
+ALTER TABLE planned_workouts ADD CONSTRAINT planned_workouts_status_check
+    CHECK (status IN ('pending', 'synced', 'rejected', 'error', 'cancelled', 'imported'));
+
+CREATE UNIQUE INDEX IF NOT EXISTS planned_workouts_import_key
+    ON planned_workouts (garmin_import_key) WHERE garmin_import_key IS NOT NULL;
+
+-- Imported rows are history: they keep status 'imported', so the service
+-- never pushes them, and only garmin_sync (the import) may change them.
 CREATE OR REPLACE FUNCTION planned_workouts_track_changes() RETURNS trigger
 LANGUAGE plpgsql AS $$
 BEGIN
+    IF TG_OP = 'INSERT' AND NEW.status = 'imported' THEN
+        NEW.revision := 1;
+        NEW.updated_at := now();
+        RETURN NEW;
+    END IF;
+    IF TG_OP = 'UPDATE' AND OLD.status = 'imported' THEN
+        IF NOT pg_has_role(current_user, 'garmin_sync', 'MEMBER') THEN
+            RAISE EXCEPTION 'planned_workouts #% is imported history and read-only', OLD.id
+                USING ERRCODE = 'insufficient_privilege';
+        END IF;
+        NEW.status := 'imported';
+        NEW.updated_at := now();
+        RETURN NEW;
+    END IF;
     IF TG_OP = 'UPDATE' THEN
         IF (NEW.day, NEW.workout_type, NEW.description, NEW.spec, NEW.cancelled)
            IS NOT DISTINCT FROM
@@ -175,3 +203,39 @@ CREATE TABLE IF NOT EXISTS sync_requests (
     status TEXT CHECK (status IN ('done', 'error')),
     detail TEXT
 );
+
+-- Plan versus execution (issue #53): planned workouts and activities side
+-- by side, per day and sport. outcome: done, missed (a past plan with no
+-- activity), upcoming (today or later, not done yet) or unplanned (an
+-- activity without a plan). Plain notes
+-- and cancelled or never-pushed rows (rejected, error) are left out.
+CREATE OR REPLACE VIEW plan_vs_actual AS
+WITH planned AS (
+    SELECT id, day, status, description AS name, spec,
+           COALESCE(spec->>'sport', workout_type) AS sport
+    FROM planned_workouts
+    WHERE NOT cancelled AND status IN ('synced', 'pending', 'imported')
+), done AS (
+    SELECT activity_id, start_time_local::date AS day, activity_type, name,
+           duration_s, distance_m, avg_hr, max_hr, avg_speed_mps,
+           CASE
+               WHEN activity_type LIKE '%running%' THEN 'running'
+               WHEN activity_type LIKE '%cycling%' OR activity_type LIKE '%biking%'
+                    OR activity_type = 'virtual_ride' THEN 'cycling'
+               ELSE activity_type
+           END AS sport
+    FROM activities
+)
+SELECT COALESCE(p.day, d.day) AS day,
+       COALESCE(p.sport, d.sport) AS sport,
+       p.id AS planned_id, p.status AS planned_status, p.name AS planned_name, p.spec,
+       d.activity_id, d.activity_type, d.name AS activity_name, d.duration_s,
+       d.distance_m, d.avg_hr, d.max_hr, d.avg_speed_mps,
+       CASE
+           WHEN p.id IS NULL THEN 'unplanned'
+           WHEN d.activity_id IS NULL AND p.day >= current_date THEN 'upcoming'
+           WHEN d.activity_id IS NULL THEN 'missed'
+           ELSE 'done'
+       END AS outcome
+FROM planned p
+FULL JOIN done d ON d.day = p.day AND d.sport = p.sport;

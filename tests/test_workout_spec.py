@@ -156,3 +156,47 @@ def test_build_bike():
 def test_marker_is_per_row():
     assert workout_spec.marker(3) != workout_spec.marker(30)
     assert workout_spec.marker(3) not in workout_spec.marker(30)
+
+
+# --- from_garmin: the inverse of build, for importing history ---------------
+
+@pytest.mark.parametrize("spec", [TREADMILL, OUTDOOR, BIKE])
+def test_round_trip(spec):
+    garmin = json_round_trip(build(spec, 5).to_dict())
+    back = workout_spec.from_garmin(garmin)
+    expected = {k: v for k, v in spec.items() if k != "treadmill"}  # not stored on Garmin
+    assert {k: v for k, v in back.items() if k != "description"} == \
+        {k: v for k, v in expected.items() if k != "description"}
+
+
+def test_every_push_week_runs_workout_converts():
+    import importlib.util
+    from pathlib import Path
+
+    path = Path(__file__).resolve().parent.parent / "scripts" / "push_week_runs.py"
+    module_spec = importlib.util.spec_from_file_location("push_week_runs", path)
+    pw = importlib.util.module_from_spec(module_spec)
+    module_spec.loader.exec_module(pw)
+    builders = {b for items in pw.WEEKS.values() for _, b in items}
+    for builder in builders:
+        workout_spec.from_garmin(json_round_trip(builder().to_dict()))
+
+
+@pytest.mark.parametrize("change, message", [
+    (lambda w: w["sportType"].update(sportTypeKey="swimming"), "sport"),
+    (lambda w: w["workoutSegments"].append(w["workoutSegments"][0]), "segments"),
+    (lambda w: w["workoutSegments"][0]["workoutSteps"][0].update(targetValueOne=None), "without values"),
+    (lambda w: w["workoutSegments"][0]["workoutSteps"][0]["endCondition"].update(conditionTypeKey="calories"),
+     "end condition"),
+    (lambda w: w["workoutSegments"][0]["workoutSteps"][0]["stepType"].update(stepTypeKey="other"), "step type"),
+])
+def test_from_garmin_rejects_what_specs_cant_express(change, message):
+    garmin = json_round_trip(build(TREADMILL, 1).to_dict())
+    change(garmin)
+    with pytest.raises(SpecError, match=message):
+        workout_spec.from_garmin(garmin)
+
+
+def json_round_trip(data):
+    import json
+    return json.loads(json.dumps(data, default=str))
