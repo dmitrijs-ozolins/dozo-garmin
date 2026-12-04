@@ -39,16 +39,13 @@ import psycopg
 from garminconnect import Garmin, GarminConnectAuthenticationError, GarminConnectNotFoundError
 
 from garmin_sync import workout_spec
+from garmin_sync.auth import LoginFailed, lazy_login
 
 logger = logging.getLogger(__name__)
 
 MAX_ATTEMPTS = 3
 # Any constant works; it only has to differ from other advisory locks.
 ADVISORY_LOCK_KEY = 110011
-
-
-class LoginFailed(RuntimeError):
-    """Garmin login failed: the run stops, no row is charged an attempt."""
 
 
 @dataclass
@@ -203,16 +200,7 @@ def run(conn: psycopg.Connection, login: Callable[[], Garmin], today: dt.date | 
     call would fail the same way, and it isn't the row's fault.
     """
     today = today or dt.date.today()
-    garmin: Garmin | None = None
-
-    def get_garmin() -> Garmin:
-        nonlocal garmin
-        if garmin is None:
-            try:
-                garmin = login()
-            except Exception as e:
-                raise LoginFailed(f"Garmin login failed: {e}") from e
-        return garmin
+    get_garmin = lazy_login(login)
 
     outcomes = []
     for row in pending_rows(conn):

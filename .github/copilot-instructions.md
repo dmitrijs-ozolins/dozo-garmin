@@ -79,6 +79,10 @@ minutes later — the sync service pushes it, not you
 ([ADR 0011](../docs/adr/0011-workout-adjustments-as-data-code-as-prs.md)).
 Changes further out belong to the phase plan, via a PR.
 
+Activities reach the database at 06:30 for the day before. To analyse a
+workout done today, run `scripts/plan_cli.py request-fetch` and check
+`sync_requests` / `activities` a few minutes later.
+
 ## Verifying changes
 
 - Python 3.12 in `.venv`; `pip install -r requirements.txt`.

@@ -16,6 +16,7 @@ Usage:
     python scripts/plan_cli.py set-workout 2026-12-05 spec.json      # new
     python scripts/plan_cli.py set-workout 2026-12-05 - --id 12 < spec.json  # change #12
     python scripts/plan_cli.py cancel-workout 12
+    python scripts/plan_cli.py request-fetch [NOTE]          # today's activities within ~5 min
     python scripts/plan_cli.py add-workout 2026-09-01 running "Easy 8km"
     python scripts/plan_cli.py add-injury 2026-08-20 "Left knee soreness" --severity warning
     python scripts/plan_cli.py resolve-injury 3
@@ -129,6 +130,16 @@ def resolve_injury(args: argparse.Namespace) -> None:
     print(f"Marked injury #{args.id} resolved")
 
 
+def request_fetch(args: argparse.Namespace) -> None:
+    with connect() as conn:
+        row = conn.execute(
+            "INSERT INTO sync_requests (note) VALUES (%s) RETURNING id", (args.note,)
+        ).fetchone()
+        conn.commit()
+    print(f"Fetch request #{row['id']}: yesterday's and today's activities arrive within ~5 minutes "
+          "(at most one fetch per 10 minutes); see sync_requests.status")
+
+
 def list_workouts(args: argparse.Namespace) -> None:
     with connect() as conn:
         rows = conn.execute(
@@ -176,6 +187,10 @@ def main() -> None:
     p = sub.add_parser("cancel-workout", help="Remove a workout from the Garmin calendar")
     p.add_argument("id", type=int)
     p.set_defaults(func=cancel_workout)
+
+    p = sub.add_parser("request-fetch", help="Ask the sync service to fetch today's activities now")
+    p.add_argument("note", nargs="?", default=None)
+    p.set_defaults(func=request_fetch)
 
     p = sub.add_parser("add-workout", help="Add a plain note (never sent to Garmin)")
     p.add_argument("date", help="YYYY-MM-DD")
