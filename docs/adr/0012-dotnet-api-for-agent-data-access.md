@@ -4,7 +4,7 @@
 - **Date:** 2026-12-04
 - **Deciders:** Dmitrijs Ozolins
 - **Amends:** [ADR 0010](0010-sync-service-user-holds-garmin-credentials.md),
-  "The agent's database access" (the `dozo_agent` role goes away).
+  "The agent's database access" (`dozo_agent` becomes read-only).
 
 ## Context
 
@@ -51,7 +51,9 @@ fails. The API code is the same either way.
   - injuries: `GET /injuries`, `POST /injuries`,
     `POST /injuries/{id}/resolve`;
   - reads for analysis: activities, laps, wellness, signals and sync
-    runs by date range.
+    runs by date range;
+  - later: `POST /sync` to ask the sync service for an immediate check
+    (ADR 0011).
 - **One schema, two checks.** The workout format is a JSON Schema in the
   repo. The API validates against it so the session gets an error at
   once; the sync service (Python) validates again before calling Garmin,
@@ -69,18 +71,20 @@ fails. The API code is the same either way.
   - **Database:** Postgres stays native ([ADR 0009](0009-local-postgres-on-mac-mini.md)).
     The VM reaches it through Lima's host address, which arrives on the
     host's loopback, so Postgres keeps listening on loopback only.
-  - **Spike first:** prove that Colima runs headless at boot as a
-    non-login service user, and that the VM can reach the host's
-    loopback. If either fails, use option 2.
+  - **Spike first** (before building the hosting, not before the API
+    code): prove that Colima runs headless at boot as a non-login
+    service user, and that the VM can reach the host's loopback. If
+    either fails, use option 2.
 - **Deployment (GitOps).** On a merge to `master`, a *GitHub-hosted*
   workflow builds the image and pushes it to GHCR (public image, no
   secrets in it). Flux in the cluster follows the manifests in `deploy/`
   on `master` and pins images by digest. The agent's self-hosted runner
   never builds or deploys. Secrets (database password, key hashes) are
   created by the admin as Kubernetes secrets, never committed.
-- **Cut-over.** Once the API covers what the agent does, drop the
-  `dozo_agent` role and its `pg_hba.conf` lines; the audit checks that
-  the agent's `.env` has no `DATABASE_URL`.
+- **Cut-over: writes only through the API.** `dozo_agent` loses INSERT
+  and UPDATE and stays **read-only**, for ad-hoc analysis in SQL. Whether
+  to drop it entirely is decided later, once the read endpoints cover the
+  usual analysis.
 - **Dependabot** gains the `nuget`, `docker` and `github-actions`
   ecosystems for the new parts ([ADR 0008](0008-dependabot-version-updates.md)).
 
@@ -88,9 +92,9 @@ fails. The API code is the same either way.
 
 - The agent can do only what an endpoint allows, and gets validation
   errors in the session instead of a rejected sync later.
-- **Ad-hoc SQL analysis goes away.** A question that no endpoint answers
-  needs a new endpoint (a PR). Until the read endpoints cover the usual
-  analysis, `dozo_agent` could stay read-only; decide at cut-over.
+- **Ad-hoc SQL analysis stays, read-only.** The agent can still read
+  everything, including health data; what changes is that it can no
+  longer write by SQL.
 - **A new stack to run:** a Linux VM (2–4 GB RAM), k3s, Flux, .NET,
   GHCR. More to update and more ways to break; the audit gains checks
   for the VM's user, the API's listen address and the absence of cluster

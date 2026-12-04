@@ -55,8 +55,15 @@ day-by-day workouts (personal data) into the public repo.
   4. Each change is announced on Telegram, so nothing reaches the watch
      unseen.
   5. The agent reads the status back and reports it in the session.
+- **Later: check now.** An API method (ADR 0012) to ask for an
+  immediate check instead of waiting up to 5 minutes. It only *requests*
+  a run (rate-limited); the service still decides and validates. How the
+  service hears it — a long-running service with Postgres
+  `LISTEN/NOTIFY`, or a cheap one-minute poll of a request flag — is
+  decided when it's built.
 - **Validation, in the service's reviewed code:**
-  - date between yesterday and 28 days ahead;
+  - date between yesterday and 7 days ahead: adjustments are short-term;
+    anything further out belongs to the phase plan (PR);
   - workout steps match a schema, with limits per sport (total
     duration, step count, HR and speed ranges, incline);
   - the service changes and deletes only workouts it created itself
@@ -70,10 +77,11 @@ day-by-day workouts (personal data) into the public repo.
 
 ## Consequences
 
-- Adjustments reach the watch within ~5 minutes of the session, with no
+- Adjustments reach the watch within ~5 minutes of the session (sooner
+  once "check now" exists), with no
   PR and no admin step. Plan and code changes stay reviewed.
 - **What a confused or compromised agent can do:** put wrong workouts on
-  the calendar for the next 4 weeks, within the validation limits; every
+  the calendar for the coming week, within the validation limits; every
   change is announced on Telegram. It still can't reach the Garmin
   account, health data or activities.
 - The validation rules become security-relevant code: PRs touching them
