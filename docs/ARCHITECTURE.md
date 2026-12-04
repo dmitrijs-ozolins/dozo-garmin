@@ -1,8 +1,9 @@
 # Architecture overview
 
-High-level components and data flow. The diagrams show the **target**
-layout from [ADR 0010](adr/0010-sync-service-user-holds-garmin-credentials.md)
-(status: Accepted); parts that don't exist yet are marked «planned».
+High-level components and data flow. The diagrams show the layout from
+[ADR 0010](adr/0010-sync-service-user-holds-garmin-credentials.md) and
+[ADR 0011](adr/0011-workout-adjustments-as-data-code-as-prs.md); parts
+that don't exist yet are marked «planned».
 See [What exists today](#what-exists-today) for the current state.
 
 The diagrams are Mermaid, which GitHub renders inline.
@@ -23,15 +24,15 @@ flowchart LR
       runner["Actions runner<br/>agent.yml, pr-issue-link.yml"]
       plancli["plan_cli.py"]
     end
-    subgraph sync["_garminsync «planned»"]
-      syncd["LaunchDaemon<br/>dozo-garmin.sync «planned»"]
+    subgraph sync["_garminsync"]
+      syncd["LaunchDaemons<br/>dozo-garmin.sync (daily),<br/>dozo-garmin.calendar (5 min)"]
       daily["daily_sync.py<br/>activities, wellness, signals"]
-      cal["sync_calendar.py «planned»<br/>weeks/*.yaml → calendar"]
+      cal["sync_calendar.py<br/>pending planned_workouts → calendar"]
       notify["notify.py"]
       secrets[/"garmin_tokens.json<br/>.env: garmin_sync, TELEGRAM_*"/]
     end
     subgraph pgu["_garminpg"]
-      pg[("Postgres 19<br/>db_owner, garmin_sync,<br/>dozo_agent «planned»")]
+      pg[("Postgres 19<br/>db_owner, garmin_sync,<br/>dozo_agent")]
     end
     share[/"/opt/dozo-agent-share<br/>read-only for agent"/]
   end
@@ -45,13 +46,14 @@ flowchart LR
   syncd --> daily
   syncd --> cal
   daily -->|"token resume (ADR 0004)"| garmin
-  cal -->|schedule / update workouts| garmin
+  cal -->|"validated workouts only<br/>(its own, marked)"| garmin
   daily -->|write as garmin_sync| pg
-  cal -->|workout ID mapping| pg
+  cal -->|status, Garmin IDs| pg
   daily --> notify
-  notify -->|alerts, failures| tg
+  cal --> notify
+  notify -->|alerts, failures, calendar changes| tg
 
-  claude -->|"dozo_agent: SELECT all,<br/>write planned_workouts, injury_log"| pg
+  claude -->|"dozo_agent: SELECT all,<br/>day's workout spec, injury_log"| pg
   plancli --> pg
   claude -.->|read| share
   admin -->|"sudo -u _garminsync<br/>bootstrap_auth.py"| secrets
@@ -65,8 +67,11 @@ flowchart LR
   ([ADR 0009](adr/0009-local-postgres-on-mac-mini.md)); `_garminsync`
   is the only thing that talks to Garmin or Telegram (ADR 0010).
 - **Detect vs decide.** `signals.py` only detects; plan changes are
-  decided by a human or the agent and land as PRs
+  decided by a human or the agent
   ([ADR 0005](adr/0005-separate-detection-from-plan-adjustment.md)).
+- **Code vs data** (ADR 0011). Code and the phase plan change through
+  PRs. A day's workout is data: the agent writes it, the service
+  validates and pushes it, Telegram announces it.
 
 ## Daily data flow
 
@@ -88,23 +93,42 @@ sequenceDiagram
   S->>P: upsert activities, laps, wellness_daily
   S->>P: detect → signals, sync_log
   S->>T: anomaly / failure alerts
-  S->>P: read planned_workouts
-  S->>G: sync_calendar: diff weeks/*.yaml vs calendar (upload / update / unschedule)
-  Note over C,A: Planning loop
-  C->>P: SELECT (analysis)
-  C->>GH: PR editing training_plan/weeks/*.yaml
-  A->>GH: review + merge
-  Note right of GH: next run picks it up
+```
+
+## Workout adjustment flow
+
+ADR 0011: a day's change agreed in a session reaches the watch within
+about 5 minutes, without a PR.
+
+```mermaid
+sequenceDiagram
+  actor A as Admin (phone)
+  participant C as Claude (agent)
+  participant P as Postgres
+  participant L as launchd (5 min)
+  participant S as sync_calendar.py
+  participant G as Garmin Connect
+  participant T as Telegram
+
+  A->>C: "today: 40 min easy instead of intervals"
+  C->>P: set-workout: spec for the day (trigger → pending)
+  L->>S: StartInterval
+  S->>P: pending rows?
+  S->>S: validate (date window, schema, limits)
+  S->>G: upload / update / delete (own workouts only)
+  S->>P: status synced / rejected / error, Garmin IDs
+  S->>T: announce the change
+  C->>P: list-workouts → report status
 ```
 
 ## What exists today
 
-- Daily sync: `.github/workflows/daily-sync.yml` on GitHub Actions,
-  manual-only; moving to the mini is
-  [AUTOMATION_PLAN](AUTOMATION_PLAN.md) step 4.
-- Calendar push: `scripts/push_week_runs.py`, run by hand
-  (`--dry-run` first).
+- Daily sync on the mini: `_garminsync` and `dozo-garmin.sync`, as
+  drawn ([MAC_MINI_SETUP §13](MAC_MINI_SETUP.md)). The old
+  `.github/workflows/daily-sync.yml` is still there, manual-only, until
+  [AUTOMATION_PLAN](AUTOMATION_PLAN.md) step 4 retires it.
+- Calendar sync: `dozo-garmin.calendar`, as drawn (§13.9). Whole phase
+  weeks still go by hand with `scripts/push_week_runs.py` (§13.6).
 - Postgres runs as `_garminpg` on the mini, as drawn.
-- Not built yet: the `_garminsync` user and LaunchDaemon,
-  `sync_calendar.py`, `training_plan/weeks/*.yaml` and the
-  `dozo_agent` role.
+- Not built yet: the .NET API that replaces the agent's direct database
+  writes ([ADR 0012](adr/0012-dotnet-api-for-agent-data-access.md)).

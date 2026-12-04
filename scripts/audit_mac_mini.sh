@@ -108,7 +108,7 @@ fi
 
 print "== Sync service (docs/MAC_MINI_SETUP.md §13, ADR 0010)"
 SROOT=/opt/garmin-sync
-PLIST=/Library/LaunchDaemons/dozo-garmin.sync.plist
+PLISTS=(/Library/LaunchDaemons/dozo-garmin.{sync,calendar}.plist)
 if id "$SVC" >/dev/null 2>&1; then
   deny "$SVC is not in admin" dseditgroup -o checkmember -m "$SVC" admin
   svc_shell=$(dscl . -read "/Users/$SVC" UserShell 2>/dev/null | awk '{print $2}')
@@ -132,14 +132,16 @@ if id "$SVC" >/dev/null 2>&1; then
   else
     warn "$SROOT is missing (service not set up yet?)"
   fi
-  if [[ -e $PLIST ]]; then
-    allow "$PLIST is root-owned 644 (now $(mode "$PLIST") $(owner "$PLIST"))" \
-      test "$(mode "$PLIST")" = 644 -a "$(owner "$PLIST")" = root
-    allow "$PLIST runs as $SVC" sh -c "plutil -extract UserName raw '$PLIST' | grep -qx '$SVC'"
-  else
-    warn "$PLIST is not installed"
-  fi
-  sync_users=$(ps -axo user=,command= | awk '/scripts\/(sync_service\.sh|daily_sync\.py)/ && !/awk/ {print $1}' | sort -u | tr '\n' ' ')
+  for PLIST in $PLISTS; do
+    if [[ -e $PLIST ]]; then
+      allow "$PLIST is root-owned 644 (now $(mode "$PLIST") $(owner "$PLIST"))" \
+        test "$(mode "$PLIST")" = 644 -a "$(owner "$PLIST")" = root
+      allow "$PLIST runs as $SVC" sh -c "plutil -extract UserName raw '$PLIST' | grep -qx '$SVC'"
+    else
+      warn "$PLIST is not installed"
+    fi
+  done
+  sync_users=$(ps -axo user=,command= | awk '/scripts\/(sync_service\.sh|daily_sync\.py|sync_calendar\.py)/ && !/awk/ {print $1}' | sort -u | tr '\n' ' ')
   if [[ -z $sync_users ]]; then
     pass "No sync is running right now"
   else

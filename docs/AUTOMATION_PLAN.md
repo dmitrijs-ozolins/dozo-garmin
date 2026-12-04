@@ -26,6 +26,15 @@ automatically, on a schedule, from a dedicated Mac mini — no manual
 
 ### 1. Plan as data, not Python
 
+**Done differently, per [ADR 0011](adr/0011-workout-adjustments-as-data-code-as-prs.md):**
+day-by-day workouts are JSON specs in Postgres (`planned_workouts.spec`,
+[`schemas/workout.schema.json`](../schemas/workout.schema.json)), not
+YAML in this public repo. `garmin_sync/workout_spec.py` validates them and
+builds the Garmin workout; `plan_cli.py set-workout` stores one. Converting
+the remaining `WEEKS` entries is no longer needed: past weeks are on
+Garmin already, and new days go in as specs. The original plan, for
+reference:
+
 - One file per week, e.g. `training_plan/weeks/p2w3.yaml`: date →
   workout name, sport, steps (warmup by time, repeats, km/h or pace
   targets, HR caps, incline).
@@ -40,6 +49,13 @@ automatically, on a schedule, from a dedicated Mac mini — no manual
   warmup, no treadmill pace comparison).
 
 ### 2. Idempotent calendar sync
+
+**Done** as `scripts/sync_calendar.py` (`garmin_sync/calendar_sync.py`),
+run every 5 minutes by `launchd/dozo-garmin.calendar.plist`
+([MAC_MINI_SETUP §13.9](MAC_MINI_SETUP.md)). It is driven by pending rows
+rather than a diff against Garmin: the trigger on `planned_workouts`
+marks changed rows, the service records Garmin IDs per row, and touches
+only workouts carrying its marker. The original plan:
 
 - New `scripts/sync_calendar.py --horizon 14d`: compare the desired
   workouts (YAML) against what's scheduled on Garmin in that window.
@@ -62,8 +78,8 @@ automatically, on a schedule, from a dedicated Mac mini — no manual
   none of these. Residential IP → much less CAPTCHA risk than GitHub's
   datacenter runners.
 - System LaunchDaemon `launchd/dozo-garmin.sync.plist`, daily 06:30, runs
-  `scripts/sync_service.sh`; the calendar sync joins that script once
-  step 2 exists. Unlike cron, launchd runs a missed job when the machine
+  `scripts/sync_service.sh`; the calendar sync runs the same script with
+  `--calendar` every 5 minutes. Unlike cron, launchd runs a missed job when the machine
   wakes. Failures → Telegram; logs in `/opt/garmin-sync/log/`.
 - Keep the box up: `sudo pmset -a sleep 0 autorestart 1`. LaunchDaemons
   start at boot without anyone logged in, but with FileVault on the Mac

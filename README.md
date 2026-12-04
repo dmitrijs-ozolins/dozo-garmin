@@ -114,9 +114,16 @@ python scripts/daily_sync.py --date 2026-08-20
 
 ### Planned workouts & injury log
 
-Managed via `scripts/plan_cli.py` (writes to Postgres, not files):
+Managed via `scripts/plan_cli.py` (writes to Postgres, not files). A
+workout with a JSON spec ([schemas/workout.schema.json](schemas/workout.schema.json))
+goes to the Garmin calendar within ~5 minutes via the sync service
+([ADR 0011](docs/adr/0011-workout-adjustments-as-data-code-as-prs.md),
+[MAC_MINI_SETUP §13.9](docs/MAC_MINI_SETUP.md)); `add-workout` is a plain
+note:
 
 ```bash
+python scripts/plan_cli.py set-workout 2026-12-05 easy.json   # → Garmin calendar
+python scripts/plan_cli.py cancel-workout 12
 python scripts/plan_cli.py add-workout 2026-09-01 running "Easy 8km"
 python scripts/plan_cli.py add-injury 2026-08-20 "Left knee soreness" --severity warning
 python scripts/plan_cli.py resolve-injury 3
