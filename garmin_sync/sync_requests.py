@@ -1,10 +1,10 @@
 """Fetch activities on request (issue #53; the "check now" of docs/adr/0011).
 
-The daily run fetches yesterday at 06:30, so a lunch workout would reach
-the database only the next morning. Instead the agent inserts a row into
-sync_requests (`plan_cli.py request-fetch`). The calendar job, every 5
-minutes, calls `handle` here: one fetch of yesterday's and today's
-activities and laps covers every pending request.
+The daily run fetches yesterday at 06:30, so a workout done today would
+reach the database only the next morning. Instead the agent inserts a
+row into sync_requests (`plan_cli.py request-fetch`). The calendar job,
+every 5 minutes, calls `handle` here: one fetch of yesterday's and
+today's activities and laps covers every pending request.
 
 Limits, because the agent decides when to ask:
 * at most one fetch per MIN_INTERVAL; requests that arrive sooner wait

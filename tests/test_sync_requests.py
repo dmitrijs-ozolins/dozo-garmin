@@ -22,7 +22,7 @@ TODAY = dt.date(2026, 12, 4)
 class FakeGarmin:
     def __init__(self, activities=None):
         self.activities = activities if activities is not None else [
-            {"activityId": 11, "activityName": "Lunch run", "startTimeLocal": "2026-12-04 12:30:00",
+            {"activityId": 11, "activityName": "Test run", "startTimeLocal": "2026-12-04 12:30:00",
              "activityType": {"typeKey": "running"}, "distance": 8000.0},
         ]
         self.calls = []
@@ -41,7 +41,7 @@ def request(agent, note=None) -> int:
 
 
 def test_agent_can_only_insert_a_note(agent):
-    request(agent, "lunch run")
+    request(agent, "test note")
     for sql in ("UPDATE sync_requests SET status = 'done'",
                 "INSERT INTO sync_requests (note, status) VALUES ('x', 'done')",
                 "INSERT INTO sync_requests (note, handled_at) VALUES ('x', now())",
@@ -60,13 +60,13 @@ def test_one_fetch_serves_all_requests(admin, agent, service):
     ids = [request(agent), request(agent, "again")]
     garmin = FakeGarmin()
     result = sync_requests.handle(service, lambda: garmin, TODAY)
-    assert result.status == "done" and result.activities == ["Lunch run"]
-    assert "Lunch run" in result.line()
+    assert result.status == "done" and result.activities == ["Test run"]
+    assert "Test run" in result.line()
     assert garmin.calls[0] == ("activities", "2026-12-03", "2026-12-04")
     rows = admin.execute("SELECT status, handled_at FROM sync_requests WHERE id = ANY(%s)", (ids,)).fetchall()
     assert all(r["status"] == "done" and r["handled_at"] for r in rows)
     assert admin.execute("SELECT count(*) AS n FROM laps WHERE activity_id = 11").fetchone()["n"] == 2
-    assert admin.execute("SELECT name FROM activities").fetchone()["name"] == "Lunch run"
+    assert admin.execute("SELECT name FROM activities").fetchone()["name"] == "Test run"
 
 
 def test_at_most_every_ten_minutes(admin, agent, service):
