@@ -9,7 +9,7 @@ garminconnect[workout]>=0.3.11
 # health data is never committed to git (docs/adr/0003).
 psycopg[binary]>=3.1
 
-python-dotenv>=1.0
+python-dotenv>=1.2.4
 
 # Telegram bot notifications when scripts/daily_sync.py finds a new signal
 # (missed workout, low sleep, RHR spike, injury flag) — see garmin_sync/notify.py.
