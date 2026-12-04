@@ -938,6 +938,7 @@ Then install [`launchd/dozo-garmin.sync.plist`](../launchd/dozo-garmin.sync.plis
 — daily at 06:30, syncing yesterday (UTC):
 
 ```bash
+cd ~/Projects/dozo-garmin     # your clone: the paths below are relative to it
 sudo install -o root -g wheel -m 644 launchd/dozo-garmin.sync.plist /Library/LaunchDaemons/
 sudo launchctl bootstrap system /Library/LaunchDaemons/dozo-garmin.sync.plist
 ```
@@ -960,6 +961,7 @@ fails, the last-known-good checkout runs and the alert says so.
 Rotate the log monthly, keeping a year:
 
 ```bash
+cd ~/Projects/dozo-garmin
 sudo install -o root -g wheel -m 644 \
   launchd/dozo-garmin-sync.newsyslog.conf /etc/newsyslog.d/dozo-garmin-sync.conf
 ```
