@@ -1,6 +1,6 @@
 # ADR 0004: Token-only Garmin session in automation
 
-- **Status:** Accepted
+- **Status:** Accepted; token storage and re-upload superseded by ADR 0013
 - **Date:** 2026-08-27 (recorded retroactively 2026-11-06)
 - **Deciders:** Dmitrijs Ozolins
 
