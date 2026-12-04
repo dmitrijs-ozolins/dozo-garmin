@@ -81,7 +81,10 @@ Changes further out belong to the phase plan, via a PR.
 
 Activities reach the database at 06:30 for the day before. To analyse a
 workout done today, run `scripts/plan_cli.py request-fetch` and check
-`sync_requests` / `activities` a few minutes later.
+`sync_requests` / `activities` a few minutes later. For plan versus
+execution, query the `plan_vs_actual` view (`outcome`: done, missed,
+upcoming, unplanned); rows with status `imported` are past calendar
+workouts, read-only history.
 
 ## Verifying changes
 

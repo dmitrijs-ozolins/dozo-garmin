@@ -141,7 +141,7 @@ if id "$SVC" >/dev/null 2>&1; then
       warn "$PLIST is not installed"
     fi
   done
-  sync_users=$(ps -axo user=,command= | awk '/scripts\/(sync_service\.sh|daily_sync\.py|sync_calendar\.py)/ && !/awk/ {print $1}' | sort -u | tr '\n' ' ')
+  sync_users=$(ps -axo user=,command= | awk '/scripts\/(sync_service\.sh|daily_sync\.py|sync_calendar\.py|backfill\.py)/ && !/awk/ {print $1}' | sort -u | tr '\n' ' ')
   if [[ -z $sync_users ]]; then
     pass "No sync is running right now"
   else

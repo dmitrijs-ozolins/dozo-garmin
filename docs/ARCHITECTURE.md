@@ -129,6 +129,9 @@ sequenceDiagram
   [AUTOMATION_PLAN](AUTOMATION_PLAN.md) step 4 retires it.
 - Calendar sync: `dozo-garmin.calendar`, as drawn (§13.9). Whole phase
   weeks still go by hand with `scripts/push_week_runs.py` (§13.6).
+- History from 2026-09-01 (activities, wellness, past calendar
+  workouts) is loaded once with `scripts/backfill.py` (§13.10);
+  `plan_vs_actual` compares plan and execution.
 - Postgres runs as `_garminpg` on the mini, as drawn.
 - Not built yet: the .NET API that replaces the agent's direct database
   writes ([ADR 0012](adr/0012-dotnet-api-for-agent-data-access.md)).

@@ -1094,6 +1094,32 @@ failure on a single workout is retried by the next two runs, then the row
 becomes `error` and the announcement says why; changing the row retries
 it.
 
+### 13.10 History backfill (once)
+
+Issue #53. So the agent can compare plan and execution, fill the database
+from the start of the plan (2026-09-01) to yesterday:
+
+- the workouts on the Garmin calendar → `planned_workouts`, status
+  `imported` (history: never pushed, read-only for the agent);
+- activities and laps;
+- daily wellness.
+
+It only reads from Garmin, pausing between calls; the full range takes a
+few minutes. Apply the schema first (§13.9 step 1: it adds the
+`imported` status and the `plan_vs_actual` view), then dry-run. Check
+that the planned workouts listed match the calendar you remember:
+
+```bash
+cd /
+B="cd /opt/garmin-sync/repo && set -a && . ../.env && ../.venv/bin/python scripts/backfill.py --from 2026-09-01"
+sudo -u _garminsync -H sh -c "$B --dry-run"
+sudo -u _garminsync -H sh -c "$B"
+```
+
+`kept raw` lines are workouts the spec format can't express (a Garmin
+zone-number target, say): their rows keep the name and Garmin's raw JSON,
+with `spec` empty. Rerunning is safe; it updates what's there.
+
 ## Troubleshooting
 
 | Symptom | Fix |

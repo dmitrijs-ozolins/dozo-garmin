@@ -241,3 +241,84 @@ def build(spec: dict[str, Any], row_id: int):
             WorkoutSegment(segmentOrder=1, sportType=SPORT_TYPES[spec["sport"]], workoutSteps=steps)
         ],
     )
+
+
+# --- Garmin → spec, for importing past calendar workouts (issue #53) ------
+
+
+def _number(value: Any) -> int | float:
+    value = float(value)
+    return int(value) if value.is_integer() else round(value, 1)
+
+
+def _step_from_garmin(step: dict[str, Any]) -> dict[str, Any]:
+    key = (step.get("stepType") or {}).get("stepTypeKey")
+    if key not in STEP_TYPE_IDS:
+        raise SpecError(f"step type {key!r} has no spec equivalent")
+    out: dict[str, Any] = {"type": key}
+
+    cond = (step.get("endCondition") or {}).get("conditionTypeKey")
+    value = step.get("endConditionValue")
+    if cond == "time" and value:
+        out["time_s"] = _number(value)
+    elif cond == "distance" and value:
+        out["distance_m"] = _number(value)
+    elif cond == "lap.button":
+        out["lap_button"] = True
+    else:
+        raise SpecError(f"end condition {cond!r} has no spec equivalent")
+
+    target = (step.get("targetType") or {}).get("workoutTargetTypeKey")
+    one, two = step.get("targetValueOne"), step.get("targetValueTwo")
+    if target in (None, "no.target"):
+        pass
+    elif one is None or two is None:
+        raise SpecError(f"{target} target without values (a Garmin zone number?)")
+    elif target == "heart.rate.zone":
+        out["hr"] = [round(one), round(two)]
+    elif target == "power.zone":
+        out["power_w"] = [round(one), round(two)]
+    elif target == "pace.zone":
+        # Garmin stores speed in m/s; the higher speed is the faster pace.
+        out["pace_s_per_km"] = [round(1000 / max(one, two)), round(1000 / min(one, two))]
+    else:
+        raise SpecError(f"target {target!r} has no spec equivalent")
+
+    if step.get("description"):
+        out["note"] = str(step["description"])[:120]
+    return out
+
+
+def from_garmin(workout: dict[str, Any]) -> dict[str, Any]:
+    """The spec for a Garmin workout, as returned by get_workout_by_id.
+
+    The inverse of `build`, for importing history: raises SpecError for
+    anything the spec format can't express (zone-number targets, nested
+    repeats, other sports, several segments). The result is validated
+    without a date, so it obeys the same limits as a submitted spec.
+    """
+    sport = (workout.get("sportType") or {}).get("sportTypeKey")
+    if sport not in SPORT_TYPES:
+        raise SpecError(f"sport {sport!r} has no spec equivalent")
+    segments = workout.get("workoutSegments") or []
+    if len(segments) != 1:
+        raise SpecError(f"{len(segments)} segments; specs have one")
+
+    steps: list[dict[str, Any]] = []
+    for item in segments[0].get("workoutSteps") or []:
+        is_repeat = (item.get("stepType") or {}).get("stepTypeKey") == "repeat" or "numberOfIterations" in item
+        if is_repeat:
+            inner = item.get("workoutSteps") or []
+            if any("numberOfIterations" in s for s in inner):
+                raise SpecError("nested repeats have no spec equivalent")
+            steps.append({"repeat": int(item.get("numberOfIterations") or 0),
+                          "steps": [_step_from_garmin(s) for s in inner]})
+        else:
+            steps.append(_step_from_garmin(item))
+
+    spec: dict[str, Any] = {"sport": sport, "name": str(workout.get("workoutName") or "Workout")[:80], "steps": steps}
+    description = (workout.get("description") or "").strip()
+    if description:
+        spec["description"] = description[:600]
+    validate(spec)
+    return spec

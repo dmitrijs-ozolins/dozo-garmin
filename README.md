@@ -132,6 +132,9 @@ python scripts/plan_cli.py list-workouts
 python scripts/plan_cli.py list-injuries --active-only
 ```
 
+Plan versus execution: the `plan_vs_actual` view, after the one-off
+history import (`scripts/backfill.py`, [MAC_MINI_SETUP §13.10](docs/MAC_MINI_SETUP.md)).
+
 ## What's not built yet
 
 - **Plan-adjuster**: `signals` rows are structured anomaly *detections*
