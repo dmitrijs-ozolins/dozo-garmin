@@ -1,6 +1,6 @@
 # ADR 0012: A .NET API, in a local cluster, is the agent's only way to the data
 
-- **Status:** Proposed
+- **Status:** Accepted (2026-12-04)
 - **Date:** 2026-12-04
 - **Deciders:** Dmitrijs Ozolins
 - **Amends:** [ADR 0010](0010-sync-service-user-holds-garmin-credentials.md),

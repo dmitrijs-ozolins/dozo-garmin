@@ -1,6 +1,6 @@
 # ADR 0011: Workout adjustments are data, applied directly; code changes go through PRs
 
-- **Status:** Proposed
+- **Status:** Accepted (2026-12-04)
 - **Date:** 2026-12-04
 - **Deciders:** Dmitrijs Ozolins
 - **Amends:** [ADR 0010](0010-sync-service-user-holds-garmin-credentials.md),
