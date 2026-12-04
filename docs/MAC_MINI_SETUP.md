@@ -1004,9 +1004,18 @@ After §13.5 and a day of scheduled runs, as the admin:
      only in the service's `.env`.
 4. Run the audit (§11.1). "Agent's own secrets" and "Sync service" must
    have no FAIL or WARN.
-5. Later ([AUTOMATION_PLAN](AUTOMATION_PLAN.md) step 4): disable
-   `daily-sync.yml` and delete the `GARMIN_TOKENS` and `GH_SECRETS_PAT`
-   secrets. Only one place should own the Garmin session.
+5. Retire the GitHub copy of the Garmin session
+   ([ADR 0013](adr/0013-mac-mini-owns-the-garmin-session.md)). The
+   workflow that used it is gone from the repo; delete the secret, and
+   any secrets PAT, so only `_garminsync` holds a session:
+
+   ```bash
+   gh secret list                   # expect GARMIN_TOKENS, nothing else
+   gh secret delete GARMIN_TOKENS
+   ```
+
+   If a `GH_SECRETS_PAT` token still exists under GitHub → Settings →
+   Developer settings → Fine-grained tokens, delete it there too.
 
 ### 13.8 Upkeep
 

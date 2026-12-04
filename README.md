@@ -20,23 +20,24 @@ this repo.
 | What | Where | Why |
 |---|---|---|
 | Activities, laps, wellness, signals, planned workouts, injury log | Postgres on the Mac mini, under its own service user ([ADR 0009](docs/adr/0009-local-postgres-on-mac-mini.md)), via `DATABASE_URL` | Health/personal data — never in git, since the repo is public |
-| Garmin session token | `GARMIN_TOKENS` GitHub Actions secret, auto-rotated by the workflow via a PAT | Grants account access — never in git either |
-| Telegram bot token / chat id | `TELEGRAM_BOT_TOKEN` / `TELEGRAM_CHAT_ID` GitHub Actions secrets | Grants bot messaging access — never in git |
+| Garmin session token | A file in the sync service user's home on the Mac mini ([ADR 0010](docs/adr/0010-sync-service-user-holds-garmin-credentials.md), [ADR 0013](docs/adr/0013-mac-mini-owns-the-garmin-session.md)) | Grants account access — never in git, never a GitHub secret |
+| Telegram bot token / chat id | The sync service's `.env` on the Mac mini | Grants bot messaging access — never in git |
 | Training plan, plan analysis, progress log (`training_plan/`) | This repo | Deliberately public — summary-level numbers only (paces, HR bands, VO2max checkpoints) |
 | Raw activity exports (`past_workouts/*.tcx`) | Local disk only, git-ignored | Contain GPS tracks (home/route locations) and per-second HR — never in git |
-| Code, schema, workflow | This repo | Nothing sensitive |
+| Code, schema, workflows | This repo | Nothing sensitive |
 
 ## One-time setup
 
-The database lives on the Mac mini, which GitHub-hosted runners can't
-reach, so the daily sync is manual-only for now (see Phase 1 below).
+The daily sync, the calendar sync and the database all run on the Mac
+mini: follow [docs/MAC_MINI_SETUP.md](docs/MAC_MINI_SETUP.md) §12
+(Postgres) and §13 (the `_garminsync` service user, its Garmin login,
+and the launchd jobs). No Garmin sync runs on GitHub Actions any more
+([ADR 0013](docs/adr/0013-mac-mini-owns-the-garmin-session.md)).
 
-1. **Postgres.** On the Mac mini, follow
-   [docs/MAC_MINI_SETUP.md §12](docs/MAC_MINI_SETUP.md#12-postgres-admin):
-   a local server under a dedicated service user, no network access, and a
-   sync role that can only SELECT, INSERT and UPDATE. For a throwaway dev
-   database anywhere else, any Postgres works. The sync doesn't create
-   tables itself, so apply the schema once:
+For a local development setup:
+
+1. **Postgres.** Any Postgres works for a throwaway dev database. The
+   sync doesn't create tables itself, so apply the schema once:
    `psql "$DATABASE_URL" -f garmin_sync/schema.sql`.
 
 2. **Install dependencies:**
@@ -48,7 +49,7 @@ reach, so the daily sync is manual-only for now (see Phase 1 below).
    git config core.hooksPath .githooks   # every commit needs an issue ref (docs/adr/0007)
    ```
 
-3. **Phase 0 — bootstrap Garmin auth (local, interactive, one-time):**
+3. **Garmin login (interactive, once):**
 
    ```bash
    python scripts/bootstrap_auth.py
@@ -58,51 +59,22 @@ reach, so the daily sync is manual-only for now (see Phase 1 below).
    `GARMIN_PASSWORD` from the environment) and an MFA code if you have MFA
    enabled, then writes a small session-token file to
    `~/.dozo-garmin/garmin_tokens.json` — deliberately outside the repo.
-   The script prints the exact next steps; the short version:
+   Set `GARMIN_TOKENS` in `.env` to that path. Keep the file on this
+   machine: never copy it to a GitHub secret or another machine.
 
-   > On the Mac mini the daily sync runs as the `_garminsync` service user
-   > instead, with its own token and `.env`
-   > ([MAC_MINI_SETUP §13](docs/MAC_MINI_SETUP.md), ADR 0010). The GitHub
-   > Actions secrets below stay until that cut-over is verified and the
-   > workflow is retired.
+   Expect to redo this roughly once a year, or whenever Garmin revokes
+   the token — scheduled manual maintenance, not something automation
+   recovers from (on the mini: [MAC_MINI_SETUP §13.4](docs/MAC_MINI_SETUP.md)).
 
-4. **Set GitHub Actions secrets** (repo Settings → Secrets and variables →
-   Actions):
+## Daily sync
 
-   - `DATABASE_URL` — not needed for now: the Mac mini database isn't
-     reachable from GitHub-hosted runners.
-   - `GARMIN_TOKENS` — contents of `~/.dozo-garmin/garmin_tokens.json` from
-     step 3 (`gh secret set GARMIN_TOKENS < ~/.dozo-garmin/garmin_tokens.json`,
-     or paste it into the UI).
-   - `GH_SECRETS_PAT` — a fine-grained [Personal Access Token](https://github.com/settings/tokens?type=beta)
-     scoped to *only this repo*, with **Secrets: write** permission (repo
-     secrets, not Actions itself). The daily workflow uses it to rewrite
-     `GARMIN_TOKENS` whenever Garmin rotates the refresh token — without
-     this, the cached session eventually goes stale and the workflow starts
-     failing (see `garmin_sync/auth.py`).
-   - `TELEGRAM_BOT_TOKEN` / `TELEGRAM_CHAT_ID` — optional, for a Telegram
-     ping whenever a sync finds a new signal (missed workout, low sleep,
-     RHR spike, injury flag). Create a bot via [@BotFather](https://t.me/BotFather)
-     for the token; DM the bot once, then `GET
-     api.telegram.org/bot<token>/getUpdates` to read back your chat id. If
-     unset, the sync just skips notifying (see `garmin_sync/notify.py`).
-
-   Expect to redo step 3 roughly once a year, or whenever Garmin revokes
-   the token — treat it as scheduled manual maintenance, not something CI
-   auto-recovers from (see [docs/PLAN.md](docs/PLAN.md)).
-
-## Phase 1 — daily sync (manual for now)
-
-`.github/workflows/daily-sync.yml` runs `scripts/daily_sync.py` on manual
-`workflow_dispatch` only — there is no scheduled run. The database lives
-on the Mac mini ([ADR 0009](docs/adr/0009-local-postgres-on-mac-mini.md)),
-which GitHub-hosted runners can't reach, so the schedule stays off until
-the sync moves to the mini
-([docs/AUTOMATION_PLAN.md](docs/AUTOMATION_PLAN.md), step 4). Each run fetches the
-previous day's activities and wellness (sleep, HRV, resting HR, Body
-Battery, training readiness/status), stores it, and runs the anomaly
-checks in `garmin_sync/signals.py` (missed workout, low sleep, resting-HR
-spike, active injury flag) into the `signals` table.
+On the Mac mini, launchd runs `scripts/daily_sync.py` at 06:30 as
+`_garminsync` ([MAC_MINI_SETUP §13.5](docs/MAC_MINI_SETUP.md)). Each run
+fetches the previous day's activities and wellness (sleep, HRV, resting
+HR, Body Battery, training readiness/status), stores it, and runs the
+anomaly checks in `garmin_sync/signals.py` (missed workout, low sleep,
+resting-HR spike, active injury flag) into the `signals` table, with a
+Telegram message when one fires.
 
 Run it locally the same way:
 

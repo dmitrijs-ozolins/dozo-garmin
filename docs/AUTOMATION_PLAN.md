@@ -11,10 +11,11 @@ automatically, on a schedule, from a dedicated Mac mini — no manual
   and a `WEEKS` dict; it's run by hand with `--week N`. Every reschedule
   ("Tue missed → moved to Wed") means editing Python, and in-place fixes
   rely on hardcoded IDs (`ALREADY_PUSHED_IDS`, workout_id comments).
-- **Daily data sync lives on GitHub Actions** (`.github/workflows/daily-sync.yml`),
+- **Daily data sync lived on GitHub Actions** (`.github/workflows/daily-sync.yml`),
   re-uploading the rotated Garmin token to the `GARMIN_TOKENS` secret via
-  `GH_SECRETS_PAT` after each run. It is manual-only (`workflow_dispatch`)
-  since #9: no database existed, so the scheduled runs only failed.
+  `GH_SECRETS_PAT` after each run. It was manual-only (`workflow_dispatch`)
+  from #9: no database existed, so the scheduled runs only failed.
+  Retired in step 4.
 - **Postgres runs on the mini** (#32, [ADR 0009](adr/0009-local-postgres-on-mac-mini.md),
   [MAC_MINI_SETUP §12](MAC_MINI_SETUP.md)). GitHub-hosted runners can't
   reach it, which is one more reason for step 4.
@@ -88,6 +89,8 @@ only workouts carrying its marker. The original plan:
 
 ### 4. Move the daily sync off GitHub Actions
 
+**Done** (#56, [ADR 0013](adr/0013-mac-mini-owns-the-garmin-session.md)).
+
 - Garmin rotates the refresh token. If GitHub Actions and the Mac mini
   both use the same Garmin login, whichever refreshes first breaks the
   other. One machine must own the token.
@@ -96,9 +99,11 @@ only workouts carrying its marker. The original plan:
   garminconnect writes the rotated token back to it.
 - Remove the `schedule:` trigger from `daily-sync.yml` (optionally keep
   `workflow_dispatch`), drop the token re-upload step, and retire the
-  `GH_SECRETS_PAT` / `GARMIN_TOKENS` secrets.
+  `GH_SECRETS_PAT` / `GARMIN_TOKENS` secrets. **Done**: the workflow and
+  the re-upload code are deleted; the admin deletes the secret
+  ([MAC_MINI_SETUP §13.7](MAC_MINI_SETUP.md) step 5).
 - Update README.md "One-time setup" / "Phase 1" to describe the Mac mini
-  setup instead of GitHub Actions.
+  setup instead of GitHub Actions. **Done.**
 
 ### 5. (Optional) Auto-adjusting plan via Claude
 

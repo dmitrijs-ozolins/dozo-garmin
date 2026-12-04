@@ -8,8 +8,8 @@ Copilot reads this file; Claude Code imports it from `.claude/CLAUDE.md`).
 Personal Garmin Connect automation: a daily sync of activities and
 wellness data into Postgres, anomaly signals with Telegram alerts, and
 pushing structured workouts from a half-marathon training plan to the
-Garmin calendar. Python, `python-garminconnect`, Postgres, GitHub Actions,
-moving to a dedicated Mac mini.
+Garmin calendar. Python, `python-garminconnect`, Postgres and launchd on a
+dedicated Mac mini; GitHub Actions only for the agent runner and PR checks.
 
 - [README.md](../README.md) — setup and how to run.
 - [docs/PLAN.md](../docs/PLAN.md) — original design rationale.

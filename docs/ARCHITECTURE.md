@@ -124,9 +124,8 @@ sequenceDiagram
 ## What exists today
 
 - Daily sync on the mini: `_garminsync` and `dozo-garmin.sync`, as
-  drawn ([MAC_MINI_SETUP §13](MAC_MINI_SETUP.md)). The old
-  `.github/workflows/daily-sync.yml` is still there, manual-only, until
-  [AUTOMATION_PLAN](AUTOMATION_PLAN.md) step 4 retires it.
+  drawn ([MAC_MINI_SETUP §13](MAC_MINI_SETUP.md)). The GitHub Actions
+  copy is retired ([ADR 0013](adr/0013-mac-mini-owns-the-garmin-session.md)).
 - Calendar sync: `dozo-garmin.calendar`, as drawn (§13.9). Whole phase
   weeks still go by hand with `scripts/push_week_runs.py` (§13.6).
 - History from 2026-09-01 (activities, wellness, past calendar
