@@ -17,6 +17,8 @@ place with status `Superseded by ADR NNNN`.
 | [0008](0008-dependabot-version-updates.md) | Dependabot version updates | Accepted |
 | [0009](0009-local-postgres-on-mac-mini.md) | Local Postgres on the Mac mini under a dedicated service user | Accepted |
 | [0010](0010-sync-service-user-holds-garmin-credentials.md) | A service user, not the agent, holds the Garmin and Telegram credentials | Accepted |
+| [0011](0011-workout-adjustments-as-data-code-as-prs.md) | Workout adjustments are data, applied directly; code changes go through PRs | Proposed |
+| [0012](0012-dotnet-api-for-agent-data-access.md) | A .NET API, in a local cluster, is the agent's only way to the data | Proposed |
 
 0002–0006 were recorded retroactively from [PLAN.md](../PLAN.md) and the
 module docstrings; their dates are when the decision was made.
