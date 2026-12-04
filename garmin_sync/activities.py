@@ -63,3 +63,25 @@ def to_lap_row(lap: dict[str, Any], lap_index: int) -> dict[str, Any]:
         "avg_speed_mps": lap.get("averageSpeed"),
         "raw": Jsonb(lap),
     }
+
+
+def sync_activities(conn, garmin: Garmin, start: str, end: str) -> list[dict[str, Any]]:
+    """Fetch [start, end]'s activities with their laps and upsert them.
+
+    Shared by the daily run, the on-request fetch (garmin_sync/sync_requests.py)
+    and backfills. Doesn't commit: the caller decides. Returns the raw
+    summaries that were stored.
+    """
+    from garmin_sync.db import upsert_activity, upsert_laps
+
+    stored = []
+    for activity in fetch_activities(garmin, start, end):
+        activity_id = activity.get("activityId")
+        if activity_id is None:
+            logger.warning("Skipping activity with no activityId: %r", activity.get("activityName"))
+            continue
+        upsert_activity(conn, to_activity_row(activity))
+        laps = fetch_laps(garmin, activity_id)
+        upsert_laps(conn, activity_id, [to_lap_row(lap, i) for i, lap in enumerate(laps)])
+        stored.append(activity)
+    return stored

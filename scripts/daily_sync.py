@@ -25,9 +25,9 @@ sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
 from dotenv import load_dotenv
 
-from garmin_sync.activities import fetch_activities, fetch_laps, to_activity_row, to_lap_row
+from garmin_sync.activities import sync_activities
 from garmin_sync.auth import dump_tokens, login_from_env
-from garmin_sync.db import connect, log_sync_run, upsert_activity, upsert_laps, upsert_wellness_day
+from garmin_sync.db import connect, log_sync_run, upsert_wellness_day
 from garmin_sync.notify import format_signals_message, send_telegram_message
 from garmin_sync.signals import run_all_checks
 from garmin_sync.wellness import fetch_wellness_day
@@ -51,19 +51,10 @@ def main() -> None:
     garmin = login_from_env()
     logger.info("Logged in as %s. Syncing %s", garmin.full_name or garmin.display_name, day)
 
-    activities = fetch_activities(garmin, day, day)
     wellness = fetch_wellness_day(garmin, day)
 
     with connect() as conn:
-        for activity in activities:
-            activity_id = activity.get("activityId")
-            if activity_id is None:
-                logger.warning("Skipping activity with no activityId: %r", activity.get("activityName"))
-                continue
-            upsert_activity(conn, to_activity_row(activity))
-            laps = fetch_laps(garmin, activity_id)
-            upsert_laps(conn, activity_id, [to_lap_row(lap, i) for i, lap in enumerate(laps)])
-
+        activities = sync_activities(conn, garmin, day, day)
         upsert_wellness_day(conn, wellness)
         signals = run_all_checks(conn, day)
         log_sync_run(conn, "daily", day, day, len(activities), "ok")

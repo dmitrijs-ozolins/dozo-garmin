@@ -27,7 +27,7 @@ flowchart LR
     subgraph sync["_garminsync"]
       syncd["LaunchDaemons<br/>dozo-garmin.sync (daily),<br/>dozo-garmin.calendar (5 min)"]
       daily["daily_sync.py<br/>activities, wellness, signals"]
-      cal["sync_calendar.py<br/>pending planned_workouts → calendar"]
+      cal["sync_calendar.py<br/>pending planned_workouts → calendar,<br/>fetch requests → activities"]
       notify["notify.py"]
       secrets[/"garmin_tokens.json<br/>.env: garmin_sync, TELEGRAM_*"/]
     end
@@ -53,7 +53,7 @@ flowchart LR
   cal --> notify
   notify -->|alerts, failures, calendar changes| tg
 
-  claude -->|"dozo_agent: SELECT all,<br/>day's workout spec, injury_log"| pg
+  claude -->|"dozo_agent: SELECT all,<br/>day's workout spec, injury_log,<br/>fetch requests"| pg
   plancli --> pg
   claude -.->|read| share
   admin -->|"sudo -u _garminsync<br/>bootstrap_auth.py"| secrets

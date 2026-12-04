@@ -1,10 +1,11 @@
 #!/usr/bin/env python3
-"""Push pending planned workouts to the Garmin calendar (docs/adr/0011).
+"""Push pending planned workouts to the Garmin calendar (docs/adr/0011),
+and serve activity fetch requests (issue #53).
 
 Run every 5 minutes by the sync service (scripts/sync_service.sh
---calendar, as _garminsync); the logic is in garmin_sync/calendar_sync.py.
-Logs into Garmin only when a row needs it, and announces every outcome on
-Telegram.
+--calendar, as _garminsync). The logic is in garmin_sync/calendar_sync.py
+and garmin_sync/sync_requests.py. Logs into Garmin only when something
+needs it, at most once per run, and announces every outcome on Telegram.
 
 Usage:
     python scripts/sync_calendar.py            # process pending rows
@@ -26,8 +27,8 @@ sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
 from dotenv import load_dotenv
 
-from garmin_sync.auth import login_from_env
-from garmin_sync.calendar_sync import dry_run, format_message, run, try_lock
+from garmin_sync import calendar_sync, sync_requests
+from garmin_sync.auth import lazy_login, login_from_env
 from garmin_sync.db import connect, log_sync_run
 from garmin_sync.notify import send_telegram_message
 
@@ -43,26 +44,35 @@ def main() -> int:
 
     with connect() as conn:
         if args.dry_run:
-            lines = dry_run(conn)
+            lines = calendar_sync.dry_run(conn) + sync_requests.dry_run(conn)
             print("\n".join(lines) if lines else "Nothing pending.")
             return 0
 
-        if not try_lock(conn):
+        if not calendar_sync.try_lock(conn):
             logger.info("Another calendar sync is running; skipping")
             return 3
 
-        outcomes = run(conn, login_from_env)
-        if not outcomes:
-            return 0
+        garmin = lazy_login(login_from_env)
+        outcomes = calendar_sync.run(conn, garmin)
+        fetch = sync_requests.handle(conn, garmin)
 
-        summary = ", ".join(f"#{o.row_id} {o.status}" for o in outcomes)
-        log_sync_run(conn, "calendar", None, None, 0, "ok", summary)
+        if outcomes:
+            summary = ", ".join(f"#{o.row_id} {o.status}" for o in outcomes)
+            log_sync_run(conn, "calendar", None, None, 0, "ok", summary)
+        if fetch:
+            log_sync_run(conn, "fetch", fetch.start.isoformat(), fetch.end.isoformat(),
+                         len(fetch.activities), fetch.status, fetch.detail)
         conn.commit()
 
+    messages = []
     announce = [o for o in outcomes if o.status != "retry"]
     if announce:
+        messages.append(calendar_sync.format_message(announce))
+    if fetch:
+        messages.append(fetch.line())
+    if messages:
         try:
-            send_telegram_message(format_message(announce))
+            send_telegram_message("\n\n".join(messages))
         except Exception:
             # Best effort, as in daily_sync.py: the outcome is in the database.
             logger.exception("Failed to send the Telegram announcement")

@@ -124,6 +124,7 @@ note:
 ```bash
 python scripts/plan_cli.py set-workout 2026-12-05 easy.json   # → Garmin calendar
 python scripts/plan_cli.py cancel-workout 12
+python scripts/plan_cli.py request-fetch "lunch run"           # today's activities within ~5 min
 python scripts/plan_cli.py add-workout 2026-09-01 running "Easy 8km"
 python scripts/plan_cli.py add-injury 2026-08-20 "Left knee soreness" --severity warning
 python scripts/plan_cli.py resolve-injury 3

@@ -19,6 +19,7 @@ from __future__ import annotations
 import getpass
 import os
 from pathlib import Path
+from typing import Callable
 
 from garminconnect import Garmin
 
@@ -81,3 +82,30 @@ def dump_tokens(garmin: Garmin) -> str:
     secret via the PAT-based flow.
     """
     return garmin.client.dumps()
+
+
+class LoginFailed(RuntimeError):
+    """Garmin login failed. The run stops; nothing is charged to a row."""
+
+
+def lazy_login(login: Callable[[], Garmin]) -> Callable[[], Garmin]:
+    """Wrap `login` so it runs at most once, on first use.
+
+    The 5-minute calendar job calls Garmin only when there's work, and the
+    calendar sync and the fetch requests share one session. Any failure
+    becomes LoginFailed, so callers can tell it from a failure on one item.
+    """
+    garmin: Garmin | None = None
+
+    def get() -> Garmin:
+        nonlocal garmin
+        if garmin is None:
+            try:
+                garmin = login()
+            except LoginFailed:
+                raise
+            except Exception as e:
+                raise LoginFailed(f"Garmin login failed: {e}") from e
+        return garmin
+
+    return get

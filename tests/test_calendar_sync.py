@@ -1,60 +1,26 @@
 """Integration tests for the planned_workouts trigger, the agent's column
 grants and garmin_sync/calendar_sync.py, against a real Postgres with a fake
-Garmin.
-
-Needs a throwaway cluster set up like the mini's (postgres/roles.sql,
-garmin_sync/schema.sql as db_owner, postgres/agent_role.sql) that lets
-garmin_sync and dozo_agent log in from loopback without a password, and
-TEST_DATABASE_URL set to a superuser URL for its `garmin` database, e.g.
-postgresql://postgres@127.0.0.1:55432/garmin. Skipped otherwise. Never
-point it at the real database: it truncates planned_workouts.
+Garmin. Needs TEST_DATABASE_URL: see conftest.py.
 """
 
 from __future__ import annotations
 
 import datetime as dt
-import os
-from urllib.parse import urlsplit, urlunsplit
 
 import psycopg
 import pytest
+from conftest import url_as
 from garminconnect import GarminConnectAuthenticationError, GarminConnectNotFoundError
 from psycopg.rows import dict_row
 from psycopg.types.json import Jsonb
 
 from garmin_sync import calendar_sync
 
-ADMIN_URL = os.environ.get("TEST_DATABASE_URL")
-pytestmark = pytest.mark.skipif(not ADMIN_URL, reason="TEST_DATABASE_URL not set")
+pytestmark = pytest.mark.db
 
 TODAY = dt.date(2026, 12, 4)
 SPEC = {"sport": "running", "name": "Easy 40'", "steps": [{"type": "interval", "time_s": 2400, "hr": [120, 140]}]}
 BIKE = {"sport": "cycling", "name": "Bike 60'", "steps": [{"type": "interval", "time_s": 3600, "power_w": [130, 160]}]}
-
-
-def url_as(user: str) -> str:
-    parts = urlsplit(ADMIN_URL)
-    host = parts.netloc.split("@")[-1]
-    return urlunsplit(parts._replace(netloc=f"{user}@{host}"))
-
-
-@pytest.fixture
-def admin():
-    with psycopg.connect(ADMIN_URL, row_factory=dict_row, autocommit=True) as conn:
-        conn.execute("TRUNCATE planned_workouts RESTART IDENTITY")
-        yield conn
-
-
-@pytest.fixture
-def agent(admin):
-    with psycopg.connect(url_as("dozo_agent"), row_factory=dict_row, autocommit=True) as conn:
-        yield conn
-
-
-@pytest.fixture
-def service(admin):
-    with psycopg.connect(url_as("garmin_sync"), row_factory=dict_row) as conn:
-        yield conn
 
 
 class FakeGarmin:

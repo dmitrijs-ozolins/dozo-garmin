@@ -161,3 +161,17 @@ $$;
 CREATE OR REPLACE TRIGGER planned_workouts_track_changes
     BEFORE INSERT OR UPDATE ON planned_workouts
     FOR EACH ROW EXECUTE FUNCTION planned_workouts_track_changes();
+
+-- Fetch-now requests (docs/adr/0011 "check now", issue #53). The agent
+-- inserts a row (it may set only `note`); the calendar job, every 5
+-- minutes, fetches today's and yesterday's activities once for all
+-- pending rows, at most every 10 minutes, and records the outcome. The
+-- .NET API's POST /sync (docs/adr/0012) will insert the same rows.
+CREATE TABLE IF NOT EXISTS sync_requests (
+    id BIGSERIAL PRIMARY KEY,
+    requested_at TIMESTAMPTZ NOT NULL DEFAULT now(),
+    note TEXT CHECK (length(note) <= 200),
+    handled_at TIMESTAMPTZ,
+    status TEXT CHECK (status IN ('done', 'error')),
+    detail TEXT
+);

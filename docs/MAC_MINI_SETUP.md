@@ -791,6 +791,7 @@ with psycopg.connect(os.environ["DATABASE_URL"]) as conn:
                 "DELETE FROM planned_workouts", "TRUNCATE sync_log",
                 "UPDATE planned_workouts SET status = 'synced'",
                 "UPDATE planned_workouts SET garmin_workout_id = 1",
+                "UPDATE sync_requests SET status = 'done'",
                 "DROP TABLE sync_log", "CREATE TABLE t (x int)",
                 "COPY sync_log TO PROGRAM 'id'"):
         try:
@@ -1077,6 +1078,14 @@ at a Garmin workout: the column grants and a trigger keep those to
    .venv/bin/python scripts/plan_cli.py list-workouts --from-date "$(date +%F)"   # status synced
    .venv/bin/python scripts/plan_cli.py cancel-workout <id>                      # and it's gone again
    ```
+
+**Fetch requests** (issue #53). The same job also fetches activities on
+request: the agent runs `plan_cli.py request-fetch` after a workout, and
+within ~5 minutes yesterday's and today's activities and laps are in the
+database (at most one fetch per 10 minutes; Telegram lists what came
+in). Wellness and the anomaly checks stay with the 06:30 run. After
+pulling this change, rerun step 1 (it adds the `sync_requests` table and
+the agent's insert grant); nothing else changes on the mini.
 
 Each run is quiet unless something is pending; `calendar.log` holds what
 happened. A failing run (Garmin session gone, database down) alerts once,
