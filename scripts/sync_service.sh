@@ -11,8 +11,9 @@
 # (e.g. --date 2026-12-01).
 #
 # A failed run sends a Telegram alert. A failure is retried once after 15
-# minutes, unless the Garmin session is gone: that needs the admin to
-# re-bootstrap (§13.4), and retrying only risks a Garmin lockout.
+# minutes, unless the Garmin session is gone or the database schema is
+# older than the code: both need the admin (re-bootstrap, §13.4; apply the
+# schema, §13.9 step 1), and retrying only risks a Garmin lockout.
 #
 # With --calendar it runs scripts/sync_calendar.py instead (docs/adr/0011),
 # every 5 minutes from launchd/dozo-garmin.calendar.plist: same clone,
@@ -99,6 +100,9 @@ send_telegram_message(sys.argv[1])' "$1" || print -r -- "WARN Telegram alert fai
 
   local rc
   local gone='MFA code|GarminConnectAuthenticationError|garmin_tokens\.json'
+  # garmin_sync/db.py check_schema: the admin hasn't applied schema.sql yet.
+  local behind='schema is behind the code'
+  local apply='apply schema.sql, then agent_role.sql (MAC_MINI_SETUP §13.9 step 1)'
 
   if [[ $mode == calendar ]]; then
     $venv/bin/python scripts/sync_calendar.py "$@" 2>&1 | tee $out
@@ -107,6 +111,8 @@ send_telegram_message(sys.argv[1])' "$1" || print -r -- "WARN Telegram alert fai
     if (( rc != 0 )); then
       if grep -Eq $gone $out; then
         fail "dozo-garmin calendar: the Garmin session is gone; re-bootstrap as _garminsync (MAC_MINI_SETUP §13.4)"
+      elif grep -q $behind $out; then
+        fail "dozo-garmin calendar: the database schema is behind the code; $apply"
       else
         fail "dozo-garmin calendar sync failed (exit $rc)$warning. Log: $base/log/calendar.log"
       fi
@@ -124,6 +130,10 @@ send_telegram_message(sys.argv[1])' "$1" || print -r -- "WARN Telegram alert fai
   if (( rc != 0 )); then
     if grep -Eq $gone $out; then
       notify "dozo-garmin sync: the Garmin session is gone; re-bootstrap as _garminsync (MAC_MINI_SETUP §13.4)$warning"
+      return $rc
+    fi
+    if grep -q $behind $out; then
+      notify "dozo-garmin sync: the database schema is behind the code; $apply, then sudo launchctl kickstart system/dozo-garmin.sync"
       return $rc
     fi
     print -r -- "retrying in 15 minutes"

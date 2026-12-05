@@ -96,7 +96,7 @@ CREATE TABLE IF NOT EXISTS injury_log (
 CREATE TABLE IF NOT EXISTS sync_log (
     id BIGSERIAL PRIMARY KEY,
     run_at TIMESTAMPTZ NOT NULL DEFAULT now(),
-    kind TEXT NOT NULL,  -- e.g. 'daily'
+    kind TEXT NOT NULL,  -- daily, calendar, fetch, poll, backfill
     range_start DATE,
     range_end DATE,
     activities_fetched INTEGER,
@@ -239,3 +239,15 @@ SELECT COALESCE(p.day, d.day) AS day,
        END AS outcome
 FROM planned p
 FULL JOIN done d ON d.day = p.day AND d.sport = p.sport;
+
+-- Schema version (issue #58). The service checks it on every run
+-- (garmin_sync/db.py check_schema) and stops with one alert while the
+-- database is older than its code. Bump the number here and SCHEMA_VERSION
+-- in db.py together, whenever the code starts relying on a change above.
+CREATE TABLE IF NOT EXISTS schema_version (
+    version INTEGER NOT NULL,
+    applied_at TIMESTAMPTZ NOT NULL DEFAULT now()
+);
+REVOKE INSERT, UPDATE ON schema_version FROM garmin_sync;
+DELETE FROM schema_version;
+INSERT INTO schema_version (version) VALUES (1);
