@@ -763,6 +763,85 @@ def build_p2w5_sunday() -> RunningWorkout:
     )
 
 
+def build_p3w1_tuesday() -> RunningWorkout:
+    # P3 wk1 Tue 01.12 -- base 12km -> 14km @HR140-150: Sun 29.11 long run and Fri 27.11 easy run
+    # missed, so replace part of the lost easy volume (same fix as wk3 of P2).
+    step = distance_step(1, 14000, StepType.INTERVAL, "interval", hr_target(140, 150))
+    return RunningWorkout(
+        workoutName="Phase3: Base 14km",
+        estimatedDurationInSecs=4100,
+        description="Base run 14km, HR 140-150 (12km + 2km for the missed Sun long run) "
+        "(phase_3_special_prep_3.md)",
+        workoutSegments=[WorkoutSegment(segmentOrder=1, sportType=RUNNING_SPORT_TYPE, workoutSteps=[step])],
+    )
+
+
+def build_p3w1_thursday_treadmill() -> RunningWorkout:
+    # P3 wk1 Thu 03.12 -- treadmill 1%: 16x200m @3:10/km = 18.9 km/h (~38s), p200m jog -> 1:30 easy
+    # (time steps; the belt needs a few seconds to speed up / slow down). After the 1.5km pool session.
+    warmup = time_step(1, 20 * 60, StepType.WARMUP, "warmup", hr_target(120, 140))
+    work = time_step(1, 38, StepType.INTERVAL, "interval")
+    recovery = time_step(2, 90, StepType.RECOVERY, "recovery")
+    repeats = create_repeat_group(iterations=16, workout_steps=[work, recovery], step_order=2)
+    cooldown = time_step(3, 10 * 60, StepType.COOLDOWN, "cooldown")
+    return RunningWorkout(
+        workoutName="Phase3: 16x200m @18.9 (treadmill)",
+        estimatedDurationInSecs=20 * 60 + 16 * (38 + 90) + 10 * 60,
+        description="After the pool. Treadmill 1%: 20' warmup @10.4 km/h HR<=140 + drills + 16x 0:38 "
+        "@18.9 km/h (3:10/km) / 1:30 easy jog + 10' cooldown @10.4 + stretch. Fast and relaxed, not "
+        "all-out. Wear the HR strap (phase_3_special_prep_3.md)",
+        workoutSegments=[
+            WorkoutSegment(segmentOrder=1, sportType=RUNNING_SPORT_TYPE, workoutSteps=[warmup, repeats, cooldown])
+        ],
+    )
+
+
+def build_p3w1_friday() -> RunningWorkout:
+    # P3 wk1 Fri 04.12 -- progression at the short/easy end of the plan (10km, last 3km to ~4:10,
+    # not 4:00): it's the day before the first 2x5km threshold session.
+    easy = distance_step(1, 7000, StepType.INTERVAL, "interval", hr_target(135, 150))
+    build = distance_step(2, 3000, StepType.INTERVAL, "interval", pace_target(4 * 60 + 10, 4 * 60 + 25))
+    return RunningWorkout(
+        workoutName="Phase3: Progression 10km",
+        estimatedDurationInSecs=2900,
+        description="7km easy HR 135-150, then 3km building 4:25 -> 4:10/km, HR cap ~165. Day before "
+        "2x5km -- finish feeling you could do more (phase_3_special_prep_3.md)",
+        workoutSegments=[WorkoutSegment(segmentOrder=1, sportType=RUNNING_SPORT_TYPE, workoutSteps=[easy, build])],
+    )
+
+
+def build_p3w1_saturday() -> RunningWorkout:
+    # P3 wk1 Sat 05.12 -- outdoor 2x5km threshold. P3 runs by HR until the lab lactate curve arrives:
+    # Z3 HR 163-168, ~4:15/km reference. Outdoors on purpose: no outdoor threshold run in P2, so this
+    # is the first Z3 pace measurement for the checkpoint.
+    warmup = distance_step(1, 2000, StepType.WARMUP, "warmup", hr_target(120, 145))
+    work = distance_step(1, 5000, StepType.INTERVAL, "interval", hr_target(160, 168))
+    recovery = distance_step(2, 1000, StepType.RECOVERY, "recovery")
+    repeats = create_repeat_group(iterations=2, workout_steps=[work, recovery], step_order=2)
+    cooldown = distance_step(3, 2000, StepType.COOLDOWN, "cooldown")
+    return RunningWorkout(
+        workoutName="Phase3: 2x5km threshold",
+        estimatedDurationInSecs=4200,
+        description="Outdoor. 2km warmup + 2x5km @HR 163-168 (alert from 160 while HR settles; ~4:15/km reference; let HR set the pace, "
+        "don't chase 4:15) / 1km jog + 2km cooldown + stretch. Wear the HR strap "
+        "(phase_3_special_prep_3.md)",
+        workoutSegments=[
+            WorkoutSegment(segmentOrder=1, sportType=RUNNING_SPORT_TYPE, workoutSteps=[warmup, repeats, cooldown])
+        ],
+    )
+
+
+def build_p3w1_sunday() -> RunningWorkout:
+    # P3 wk1 Sun 06.12 -- long run 14km, day after 2x5km: lower end of the P3 band.
+    step = distance_step(1, 14000, StepType.INTERVAL, "interval", hr_target(135, 145))
+    return RunningWorkout(
+        workoutName="Phase3: Long run 14km",
+        estimatedDurationInSecs=4300,
+        description="Long run 14km, HR 135-145 (day after 2x5km, keep it easy) (phase_3_special_prep_3.md)",
+        workoutSegments=[WorkoutSegment(segmentOrder=1, sportType=RUNNING_SPORT_TYPE, workoutSteps=[step])],
+    )
+
+
 WEEKS = {
     1: [
         ("2026-09-25", build_friday),
@@ -850,6 +929,15 @@ WEEKS = {
         ("2026-11-27", build_p2w1_friday),
         ("2026-11-28", build_p2w5_saturday_treadmill),
         ("2026-11-29", build_p2w5_sunday),
+    ],
+    # P3 wk1 (phase_3_special_prep_3.md). Sun 29.11 long run + Fri 27.11 missed -> Tue 12 -> 14km.
+    # Mon/Wed gym and the Thu pool session aren't Garmin workouts.
+    11: [
+        ("2026-12-01", build_p3w1_tuesday),
+        ("2026-12-03", build_p3w1_thursday_treadmill),
+        ("2026-12-04", build_p3w1_friday),
+        ("2026-12-05", build_p3w1_saturday),
+        ("2026-12-06", build_p3w1_sunday),
     ],
 }
 
