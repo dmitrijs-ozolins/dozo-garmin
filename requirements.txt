@@ -7,7 +7,7 @@ garminconnect[workout]>=0.3.11
 
 # Postgres store (on the Mac mini, docs/adr/0009) — the repo is public, so
 # health data is never committed to git (docs/adr/0003).
-psycopg[binary]>=3.1
+psycopg[binary]>=3.3.9
 
 python-dotenv>=1.0
 
