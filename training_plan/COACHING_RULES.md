@@ -31,6 +31,13 @@ live in [Half_Marathon_Training_Plan_May2027.md](Half_Marathon_Training_Plan_May
 - At a checkpoint, if Z3 isn't on target, shift later-phase paces by
   +5-8 s/km rather than forcing them (see the plan's checkpoint rules).
 
+## Progression runs (outdoor)
+
+- Build them in Garmin as **1 km steps, each with its own pace range**
+  (`progression_steps()` in `scripts/push_week_runs.py`), not one long
+  step with a single target. HR caps go in the description.
+- On the treadmill they stay time steps in km/h (see below).
+
 ## Treadmill
 
 ### No pace comparison
