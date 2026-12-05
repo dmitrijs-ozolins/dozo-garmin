@@ -64,6 +64,8 @@ day-by-day workouts (personal data) into the public repo.
   *Implemented for activity fetches (issue #53):* the agent inserts a
   row into `sync_requests`; the 5-minute job serves it, at most once per
   10 minutes. A check-now for the calendar itself is still open.
+  Today's activities are also checked every 15 minutes, without a
+  request: [ADR 0014](0014-check-for-todays-activities-every-15-minutes.md).
 - **Validation, in the service's reviewed code:**
   - date between yesterday and 7 days ahead: adjustments are short-term;
     anything further out belongs to the phase plan (PR);

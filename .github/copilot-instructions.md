@@ -20,6 +20,20 @@ dedicated Mac mini; GitHub Actions only for the agent runner and PR checks.
 - [training_plan/](../training_plan/) — the plan, progress log, and
   [COACHING_RULES.md](../training_plan/COACHING_RULES.md).
 
+## Starting a conversation
+
+The agent's clone only changes when someone pulls it, and merged PRs
+change these instructions and the scripts. So, first thing:
+
+1. If the clone is on `master` with no local changes, run
+   `git pull --ff-only`; if `requirements.txt` changed, also
+   `uv pip install --python .venv -r requirements.txt`. On another
+   branch or with local changes, say how far behind `origin/master` it is
+   instead of pulling.
+2. Before analysing workouts or changing the plan, run
+   `scripts/plan_cli.py status` and mention any WARN line: it says whether
+   the data is current and the sync service is working.
+
 ## Public repo — data rules
 
 This repo is public on purpose. Never commit (and flag in review):
@@ -48,6 +62,10 @@ This repo is public on purpose. Never commit (and flag in review):
   adjustment) — [ADR 0005](../docs/adr/0005-separate-detection-from-plan-adjustment.md).
 - Garmin login in automation resumes from a stored token, never a
   password login — [ADR 0004](../docs/adr/0004-token-only-garmin-session-in-automation.md).
+- When code starts relying on a change to `garmin_sync/schema.sql`, bump
+  the `schema_version` value there and `SCHEMA_VERSION` in
+  `garmin_sync/db.py` together: the service then waits, with one alert,
+  until the admin applies the schema.
 
 ## Issues, branches, commits, PRs
 
@@ -79,9 +97,13 @@ minutes later — the sync service pushes it, not you
 ([ADR 0011](../docs/adr/0011-workout-adjustments-as-data-code-as-prs.md)).
 Changes further out belong to the phase plan, via a PR.
 
-Activities reach the database at 06:30 for the day before. To analyse a
-workout done today, run `scripts/plan_cli.py request-fetch` and check
-`sync_requests` / `activities` a few minutes later. For plan versus
+Today's activities reach the database within ~15 minutes between 06:00
+and 23:00 (a Telegram message announces each one); later ones, and
+wellness, arrive with the 06:30 run for the day before
+([ADR 0014](../docs/adr/0014-check-for-todays-activities-every-15-minutes.md)).
+To have a workout that just finished sooner, run
+`scripts/plan_cli.py request-fetch` and check `activities` a few minutes
+later. For plan versus
 execution, query the `plan_vs_actual` view (`outcome`: done, missed,
 upcoming, unplanned); rows with status `imported` are past calendar
 workouts, read-only history.

@@ -11,12 +11,16 @@ validates it and puts it on the Garmin calendar within ~5 minutes, then
 `list-workouts` shows the outcome. `add-workout` stays for plain notes
 that never go to Garmin.
 
+`status` says whether the data is current and the sync service is
+working (garmin_sync/status.py): run it before analysing anything.
+
 Usage:
+    python scripts/plan_cli.py status                        # is everything current?
     python scripts/plan_cli.py validate-workout spec.json [--date 2026-12-05]
     python scripts/plan_cli.py set-workout 2026-12-05 spec.json      # new
     python scripts/plan_cli.py set-workout 2026-12-05 - --id 12 < spec.json  # change #12
     python scripts/plan_cli.py cancel-workout 12
-    python scripts/plan_cli.py request-fetch [NOTE]          # today's activities within ~5 min
+    python scripts/plan_cli.py request-fetch [NOTE]          # today's activities now, not in ~15 min
     python scripts/plan_cli.py add-workout 2026-09-01 running "Easy 8km"
     python scripts/plan_cli.py add-injury 2026-08-20 "Left knee soreness" --severity warning
     python scripts/plan_cli.py resolve-injury 3
@@ -37,7 +41,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 from dotenv import load_dotenv
 from psycopg.types.json import Jsonb
 
-from garmin_sync import workout_spec
+from garmin_sync import status, workout_spec
 from garmin_sync.db import connect
 
 
@@ -140,6 +144,13 @@ def request_fetch(args: argparse.Namespace) -> None:
           "(at most one fetch per 10 minutes); see sync_requests.status")
 
 
+def show_status(args: argparse.Namespace) -> None:
+    with connect() as conn:
+        checks = status.report(conn)
+    for check in checks:
+        print(check.line())
+
+
 def list_workouts(args: argparse.Namespace) -> None:
     with connect() as conn:
         rows = conn.execute(
@@ -173,6 +184,9 @@ def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     sub = parser.add_subparsers(dest="command", required=True)
 
+    p = sub.add_parser("status", help="Is the data current and the sync service working?")
+    p.set_defaults(func=show_status)
+
     p = sub.add_parser("validate-workout", help="Check a workout spec without saving it")
     p.add_argument("spec", help="JSON file, or - for stdin")
     p.add_argument("--date", default=None, help="YYYY-MM-DD; also check the date window")
@@ -188,7 +202,8 @@ def main() -> None:
     p.add_argument("id", type=int)
     p.set_defaults(func=cancel_workout)
 
-    p = sub.add_parser("request-fetch", help="Ask the sync service to fetch today's activities now")
+    p = sub.add_parser("request-fetch", help="Ask the sync service to fetch today's activities now "
+                       "(it also checks every 15 minutes, 06:00-23:00)")
     p.add_argument("note", nargs="?", default=None)
     p.set_defaults(func=request_fetch)
 

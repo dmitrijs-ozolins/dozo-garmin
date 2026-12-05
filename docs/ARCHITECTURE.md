@@ -27,7 +27,7 @@ flowchart LR
     subgraph sync["_garminsync"]
       syncd["LaunchDaemons<br/>dozo-garmin.sync (daily),<br/>dozo-garmin.calendar (5 min)"]
       daily["daily_sync.py<br/>activities, wellness, signals"]
-      cal["sync_calendar.py<br/>pending planned_workouts → calendar,<br/>fetch requests → activities"]
+      cal["sync_calendar.py<br/>pending planned_workouts → calendar,<br/>today's activities every 15 min,<br/>fetch requests → activities"]
       notify["notify.py"]
       secrets[/"garmin_tokens.json<br/>.env: garmin_sync, TELEGRAM_*"/]
     end
@@ -126,7 +126,10 @@ sequenceDiagram
 - Daily sync on the mini: `_garminsync` and `dozo-garmin.sync`, as
   drawn ([MAC_MINI_SETUP §13](MAC_MINI_SETUP.md)). The GitHub Actions
   copy is retired ([ADR 0013](adr/0013-mac-mini-owns-the-garmin-session.md)).
-- Calendar sync: `dozo-garmin.calendar`, as drawn (§13.9). Whole phase
+- Calendar sync: `dozo-garmin.calendar`, as drawn (§13.9). It also
+  stores today's activities every 15 minutes
+  ([ADR 0014](adr/0014-check-for-todays-activities-every-15-minutes.md)).
+  `plan_cli.py status` reports whether each part is current. Whole phase
   weeks still go by hand with `scripts/push_week_runs.py` (§13.6).
 - History from 2026-09-01 (activities, wellness, past calendar
   workouts) is loaded once with `scripts/backfill.py` (§13.10);

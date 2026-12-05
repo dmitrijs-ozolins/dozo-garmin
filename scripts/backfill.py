@@ -32,7 +32,7 @@ from dotenv import load_dotenv
 
 from garmin_sync import history
 from garmin_sync.auth import login_from_env
-from garmin_sync.db import connect, log_sync_run
+from garmin_sync.db import check_schema, connect, log_sync_run
 
 logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(message)s")
 logger = logging.getLogger("backfill")
@@ -55,6 +55,8 @@ def main() -> int:
         parser.error("--from is after --to")
 
     load_dotenv()
+    with connect() as conn:
+        check_schema(conn)
     garmin = login_from_env()
     logger.info("Backfilling %s..%s%s", args.start, end, " (dry run)" if args.dry_run else "")
 

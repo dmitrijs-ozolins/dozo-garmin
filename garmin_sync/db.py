@@ -29,6 +29,40 @@ import psycopg
 from psycopg.rows import dict_row
 
 
+# The schema version this code needs: the value schema.sql writes to the
+# schema_version table. Bump both together when the code starts relying on
+# a schema change (issue #58).
+SCHEMA_VERSION = 1
+
+
+class SchemaOutdated(RuntimeError):
+    """The database is older than the code: the admin hasn't applied schema.sql."""
+
+
+def schema_version(conn: psycopg.Connection) -> int:
+    """The database's schema version; 0 if it predates the schema_version table."""
+    present = conn.execute("SELECT to_regclass('schema_version') IS NOT NULL AS present").fetchone()["present"]
+    if not present:
+        return 0
+    return conn.execute("SELECT coalesce(max(version), 0) AS v FROM schema_version").fetchone()["v"]
+
+
+def check_schema(conn: psycopg.Connection) -> None:
+    """Refuse to run against an older schema, instead of failing halfway.
+
+    The service updates its code on every run, but schema changes need the
+    admin (docs/adr/0009). The wrapper (scripts/sync_service.sh) turns this
+    error into one Telegram alert.
+    """
+    version = schema_version(conn)
+    conn.commit()
+    if version < SCHEMA_VERSION:
+        raise SchemaOutdated(
+            f"The database schema is behind the code (version {version}, needs {SCHEMA_VERSION}): "
+            "apply garmin_sync/schema.sql, then postgres/agent_role.sql (docs/MAC_MINI_SETUP.md §13.9 step 1)"
+        )
+
+
 def get_dsn() -> str:
     dsn = os.environ.get("DATABASE_URL")
     if not dsn:

@@ -20,6 +20,7 @@ place with status `Superseded by ADR NNNN`.
 | [0011](0011-workout-adjustments-as-data-code-as-prs.md) | Workout adjustments are data, applied directly; code changes go through PRs | Accepted |
 | [0012](0012-dotnet-api-for-agent-data-access.md) | A .NET API, in a local cluster, is the agent's only way to the data | Accepted |
 | [0013](0013-mac-mini-owns-the-garmin-session.md) | The Mac mini sync service owns the only Garmin session; the Actions sync is retired | Accepted |
+| [0014](0014-check-for-todays-activities-every-15-minutes.md) | Check for today's activities every 15 minutes | Accepted |
 
 0002–0006 were recorded retroactively from [PLAN.md](../PLAN.md) and the
 module docstrings; their dates are when the decision was made.

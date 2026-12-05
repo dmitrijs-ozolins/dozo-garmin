@@ -1020,6 +1020,11 @@ After §13.5 and a day of scheduled runs, as the admin:
 ### 13.8 Upkeep
 
 - **Garmin session gone** (the alert says so, roughly yearly): §13.4.
+- **"The database schema is behind the code"**: a merged PR changed
+  `schema.sql`; rerun §13.9 step 1.
+- **After a merge**, the service runs the new code within 5 minutes. The
+  agent's clone pulls at the start of its next conversation (project
+  instructions). Steps the admin has to do are listed in the PR.
 - **Review with care** any PR that touches `scripts/sync_service.sh`, the
   plist, `garmin_sync/` or `requirements.txt` (Dependabot's too): once
   merged, the service runs it with the credentials.
@@ -1088,13 +1093,25 @@ at a Garmin workout: the column grants and a trigger keep those to
    .venv/bin/python scripts/plan_cli.py cancel-workout <id>                      # and it's gone again
    ```
 
-**Fetch requests** (issue #53). The same job also fetches activities on
-request: the agent runs `plan_cli.py request-fetch` after a workout, and
-within ~5 minutes yesterday's and today's activities and laps are in the
-database (at most one fetch per 10 minutes; Telegram lists what came
-in). Wellness and the anomaly checks stay with the 06:30 run. After
-pulling this change, rerun step 1 (it adds the `sync_requests` table and
-the agent's insert grant); nothing else changes on the mini.
+**Today's activities** ([ADR 0014](adr/0014-check-for-todays-activities-every-15-minutes.md)).
+Every 15 minutes between 06:00 and 23:00 the same job lists today's
+activities on Garmin and stores new ones with their laps; Telegram says
+"🏃 New activity: …" for each. For a workout that just finished, the
+agent can run `plan_cli.py request-fetch`: within ~5 minutes yesterday's
+and today's activities and laps are in the database (at most one fetch
+per 10 minutes; Telegram lists what came in). Wellness and the anomaly
+checks stay with the 06:30 run.
+
+**Schema version** (issue #58). Each run first compares the database's
+`schema_version` with what the code needs. While the database is older
+(a merged PR changed `schema.sql` and step 1 hasn't been rerun yet),
+both jobs stop and Telegram says so once: rerun step 1, and after a
+missed 06:30 run, `sudo launchctl kickstart system/dozo-garmin.sync`.
+
+`plan_cli.py status`, as the agent or with your own `dozo_agent` login,
+shows whether everything is current: schema, grants, the last daily
+sync, the last activity check (the calendar job's heartbeat), the latest
+activity, and stuck fetches or pushes.
 
 Each run is quiet unless something is pending; `calendar.log` holds what
 happened. A failing run (Garmin session gone, database down) alerts once,

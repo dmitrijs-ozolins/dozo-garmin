@@ -1,11 +1,14 @@
 #!/usr/bin/env python3
 """Push pending planned workouts to the Garmin calendar (docs/adr/0011),
-and serve activity fetch requests (issue #53).
+serve activity fetch requests (issue #53), and check for today's new
+activities every 15 minutes (docs/adr/0014).
 
 Run every 5 minutes by the sync service (scripts/sync_service.sh
---calendar, as _garminsync). The logic is in garmin_sync/calendar_sync.py
-and garmin_sync/sync_requests.py. Logs into Garmin only when something
-needs it, at most once per run, and announces every outcome on Telegram.
+--calendar, as _garminsync). The logic is in garmin_sync/calendar_sync.py,
+garmin_sync/sync_requests.py and garmin_sync/activity_poll.py. Logs into
+Garmin only when something needs it, at most once per run, and announces
+every outcome on Telegram. Stops first if the database schema is older
+than the code (garmin_sync/db.py check_schema).
 
 Usage:
     python scripts/sync_calendar.py            # process pending rows
@@ -27,9 +30,9 @@ sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
 from dotenv import load_dotenv
 
-from garmin_sync import calendar_sync, sync_requests
+from garmin_sync import activity_poll, calendar_sync, sync_requests
 from garmin_sync.auth import lazy_login, login_from_env
-from garmin_sync.db import connect, log_sync_run
+from garmin_sync.db import check_schema, connect, log_sync_run
 from garmin_sync.notify import send_telegram_message
 
 logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(message)s")
@@ -43,8 +46,10 @@ def main() -> int:
     load_dotenv()
 
     with connect() as conn:
+        check_schema(conn)
         if args.dry_run:
-            lines = calendar_sync.dry_run(conn) + sync_requests.dry_run(conn)
+            fetch_lines = sync_requests.dry_run(conn)  # a fetch replaces the check
+            lines = calendar_sync.dry_run(conn) + (fetch_lines or activity_poll.dry_run(conn))
             print("\n".join(lines) if lines else "Nothing pending.")
             return 0
 
@@ -55,6 +60,7 @@ def main() -> int:
         garmin = lazy_login(login_from_env)
         outcomes = calendar_sync.run(conn, garmin)
         fetch = sync_requests.handle(conn, garmin)
+        poll = activity_poll.poll(conn, garmin) if fetch is None and activity_poll.due(conn) else None
 
         if outcomes:
             summary = ", ".join(f"#{o.row_id} {o.status}" for o in outcomes)
@@ -70,6 +76,8 @@ def main() -> int:
         messages.append(calendar_sync.format_message(announce))
     if fetch:
         messages.append(fetch.line())
+    if poll and poll.new:
+        messages.append("\n".join(poll.lines()))
     if messages:
         try:
             send_telegram_message("\n\n".join(messages))

@@ -1,5 +1,9 @@
 """Fetch activities on request (issue #53; the "check now" of docs/adr/0011).
 
+Since docs/adr/0014 the calendar job also checks today's activities every
+15 minutes on its own (garmin_sync/activity_poll.py); a request is for a
+workout that just finished.
+
 The daily run fetches yesterday at 06:30, so a workout done today would
 reach the database only the next morning. Instead the agent inserts a
 row into sync_requests (`plan_cli.py request-fetch`). The calendar job,
