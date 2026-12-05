@@ -68,6 +68,15 @@ fine to judge by HR; just leave pace out ("treadmill, not compared").
   legs (no hard swim the same day); if all 8 stay under the 176 cap,
   then 15.2-15.3.
 
+### Threshold (long reps)
+
+- 1% incline, km/h, reps by time; judge by HR 163-168 only.
+- History:
+  - 05.12.2026 2×5 km (2×21:13) @ 14.1 km/h, 4' jog, 3rd hard day in a
+    row: rep 1 HR 154→166 (in band from ~8'), rep 2 162→170, max 174
+- Next (2×4 km): 14.1 km/h if the days before are easy; if rep 1 settles
+  ≤165, 14.3. Don't raise speed while rep 2 ends above 168.
+
 ### Hills (200 m reps)
 
 - 5% incline, speed in **km/h**, rep by time (200 m @ 19 km/h ≈ 38 s).
